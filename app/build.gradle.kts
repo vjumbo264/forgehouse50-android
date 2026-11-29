@@ -62,6 +62,7 @@ android {
     buildTypes { release { if (rootProject.file("keystore/release.jks").exists()) signingConfig = signingConfigs.getByName("release") } }
 
     buildFeatures { compose = true; buildConfig = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 }
@@ -104,4 +105,9 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.10.1")        // screen navigation
     debugImplementation("androidx.compose.ui:ui-tooling:$composeTrain")
     testImplementation("junit:junit:4.13.2")
+    // u7 screenshot verification (Robolectric native graphics + Compose test rule; PNGs written by ReaderScreenshotTest)
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.compose.ui:ui-test-junit4:$composeTrain")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:$composeTrain")
 }
