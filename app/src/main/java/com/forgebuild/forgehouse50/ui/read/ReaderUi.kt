@@ -216,12 +216,11 @@ fun ReaderBottomBar(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // Large system font: stack content so nothing truncates (text never overlaps or gets cut).
+            val large = LocalDensity.current.fontScale > 1.15f
+            Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 when {
-                    selection != null -> {
+                    selection != null -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("v. ${selection.rangeText}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f), maxLines = 1)
                         IconButton(onClick = selection.onQuestion) { Icon(Icons.Filled.HelpOutline, "Ask a question about this verse") }
@@ -231,42 +230,57 @@ fun ReaderBottomBar(
                         IconButton(onClick = selection.onClear) { Icon(Icons.Filled.Close, "Clear selection") }
                     }
                     mode == BottomBarMode.DONE -> {
-                        Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(doneLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (nextDayLabel != null) TextButton(onClick = onNextDay) { Text(nextDayLabel, maxLines = 1) }
-                        ExpressiveButton(onClick = onQuiz) {
-                            Icon(Icons.Filled.Quiz, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Quiz")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(doneLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f), maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
+                            if (!large) {
+                                if (nextDayLabel != null) TextButton(onClick = onNextDay) { Text(nextDayLabel, maxLines = 1) }
+                                ExpressiveButton(onClick = onQuiz) { Text("Quiz") }
+                            }
+                        }
+                        if (large) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (nextDayLabel != null) TextButton(onClick = onNextDay) { Text(nextDayLabel, maxLines = 1) }
+                            ExpressiveButton(onClick = onQuiz) { Text("Quiz") }
                         }
                     }
                     else -> {
                         val s = seconds()
                         val ring by animateFloatAsState(ReaderBottomBarLogic.ringFraction(s), tween(400), label = "timerRing")
-                        Box(Modifier.size(40.dp).semantics { contentDescription = ReaderBottomBarLogic.leftLabel(s) }, contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                progress = { ring }, modifier = Modifier.size(36.dp), strokeWidth = 4.dp,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(40.dp).semantics { contentDescription = ReaderBottomBarLogic.leftLabel(s) }, contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { ring }, modifier = Modifier.size(36.dp), strokeWidth = 4.dp,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    when {
+                                        idlePaused -> "Paused. Touch to continue"
+                                        mode == BottomBarMode.READY -> "Ready to finish"
+                                        else -> ReaderBottomBarLogic.shortHelper(s, hasReachedEnd)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    String.format("%d:%02d / 5:00", s / 60, s % 60),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                )
+                            }
+                            if (!large) {
+                                Spacer(Modifier.width(8.dp))
+                                ExpressiveButton(onClick = onComplete, enabled = mode == BottomBarMode.READY, busy = busy) {
+                                    Text("Mark complete", maxLines = 1)
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                when {
-                                    idlePaused -> "Paused. Touch to continue"
-                                    mode == BottomBarMode.READY -> "Ready to finish"
-                                    else -> ReaderBottomBarLogic.shortHelper(s, hasReachedEnd)
-                                },
-                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                String.format("%d:%02d / 5:00", s / 60, s % 60),
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        ExpressiveButton(onClick = onComplete, enabled = mode == BottomBarMode.READY, busy = busy) {
+                        if (large) ExpressiveButton(onClick = onComplete, enabled = mode == BottomBarMode.READY, busy = busy,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Text("Mark complete", maxLines = 1)
                         }
                     }
