@@ -20,14 +20,16 @@ CERT=$(echo "$SIGOUT" | grep -i "certificate SHA-256" | head -1 | sed 's/.*: *//
 
 echo "== aapt2 badging"
 BADGE=$("$BT/aapt2" dump badging "$APK" 2>&1)
-echo "$BADGE" | grep -E "^package:|^sdkVersion|^targetSdkVersion|^native-code|^application-debuggable|testOnly|^uses-permission: name='android.permission.REQUEST_INSTALL" 
+echo "$BADGE" | grep -iE "^package:|sdkVersion|^native-code|^application-debuggable|testOnly|^uses-permission: name='android.permission.REQUEST_INSTALL" 
 PKG=$(echo "$BADGE" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
 CODE=$(echo "$BADGE" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
 [ "$PKG" = "$EXPECT_PKG" ] || bad "applicationId is $PKG"
 [ "$CODE" = "$EXPECT_CODE" ] || bad "versionCode $CODE != expected $EXPECT_CODE"
 echo "$BADGE" | grep -qi "testOnly" && bad "APK is testOnly"
 echo "$BADGE" | grep -q "application-debuggable" && bad "APK is debuggable"
-MINSDK=$(echo "$BADGE" | sed -n "s/^sdkVersion:'\([0-9]*\)'/\1/p")
+MINSDK=$(echo "$BADGE" | sed -nE "s/^(min)?[sS]dkVersion:'([0-9]+)'.*/\2/p" | head -1)
+TARGETSDK=$(echo "$BADGE" | sed -nE "s/^targetSdkVersion:'([0-9]+)'.*/\1/p" | head -1)
+echo "minSdk=$MINSDK targetSdk=$TARGETSDK"
 [ -n "$MINSDK" ] && [ "$MINSDK" -le 26 ] || bad "minSdk is '$MINSDK' (expected <= 26)"
 
 echo "== native libraries / ABIs"
