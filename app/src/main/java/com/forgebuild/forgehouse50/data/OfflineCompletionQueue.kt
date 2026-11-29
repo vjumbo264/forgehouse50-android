@@ -17,6 +17,33 @@ data class PendingCompletion(
     val enqueuedAt: Long = System.currentTimeMillis()
 )
 
+/**
+ * m1 root cause: ReadScreen used to treat EVERY failure that was not one of three named
+ * messages as "offline" and silently queued the completion; server rejections (4xx) were then
+ * replayed forever (or never) while the quiz, which is independent of completion, still paid
+ * its 35 points. Only transport failures and server faults are retryable; a definite server
+ * rejection is shown to the member and never queued.
+ */
+object CompletionRetryPolicy {
+    fun isRetryable(t: Throwable): Boolean {
+        val api = generateSequence<Throwable>(t) { it.cause }.filterIsInstance<ApiClient.ApiException>().firstOrNull()
+        if (api != null) return api.status in 500..599 || api.status == 429 || api.status == 408
+        return true // no HTTP response at all: connectivity / timeout
+    }
+
+    /** Message for a definite server rejection of a completion attempt. */
+    fun rejectionMessage(t: Throwable): String {
+        val api = generateSequence<Throwable>(t) { it.cause }.filterIsInstance<ApiClient.ApiException>().firstOrNull()
+        return when (api?.reason) {
+            "reading_time_too_short" -> "Minimum 5 minutes of reading required. Please keep reading."
+            "rest_day_catchup_closed" -> "Catch-up closes at 7pm today for Bible Study, continue tomorrow."
+            "normal_reading_locked_on_rest_day" -> "Today is a rest day. Scheduled reading resumes tomorrow."
+            "final_chapter_not_reached" -> "Scroll to the end of the last chapter, then mark the day complete."
+            else -> api?.message?.takeIf { it.isNotBlank() } ?: "Could not mark the day complete. Please try again."
+        }
+    }
+}
+
 class OfflineCompletionQueue(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("fh50_offline_completions", Context.MODE_PRIVATE)
@@ -54,6 +81,9 @@ class OfflineCompletionQueue(context: Context) {
             if (res.isSuccess) {
                 remove(userId, item.dayNumber)
                 succeeded.add(item.dayNumber)
+            } else if (!CompletionRetryPolicy.isRetryable(res.exceptionOrNull() ?: Exception())) {
+                // Definite rejection: replaying cannot succeed; keep the queue clean.
+                remove(userId, item.dayNumber)
             }
         }
         succeeded

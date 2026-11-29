@@ -112,8 +112,9 @@ class ApiClient(private val session: SessionStore) {
             json.decodeFromString<GenericOk>(text).error
         }.getOrNull()
         val reason = runCatching {
-            (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)
-                ?.get("reason")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            val obj = kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+            // Backends use `reason` (auth) or `code` (reading rules); both are stable machine codes.
+            (obj?.get("reason") ?: obj?.get("code"))?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
         }.getOrNull()
         val friendlyMessage = ApiErrorMapper.mapHttpError(path, res.status.value, msg, reason)
         throw ApiException(res.status.value, friendlyMessage, reason, msg)

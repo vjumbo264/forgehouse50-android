@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import com.forgebuild.forgehouse50.data.AppCache
 import com.forgebuild.forgehouse50.data.DayResponse
 import com.forgebuild.forgehouse50.data.OfflineCompletionQueue
+import com.forgebuild.forgehouse50.data.CompletionRetryPolicy
 import com.forgebuild.forgehouse50.data.PassageResponse
 import com.forgebuild.forgehouse50.data.PendingCompletion
 import com.forgebuild.forgehouse50.data.PrefsReaderPositionStorage
@@ -1251,25 +1252,15 @@ fun ReadScreen(
                                         com.forgebuild.forgehouse50.widget.WidgetRefreshWorker.refreshWidgetState(context, repo)
                                         com.forgebuild.forgehouse50.widget.ForgeHouseWidgetProvider.updateAll(context)
                                     } else {
-                                        val ex = res.exceptionOrNull()
-                                        val msg = ex?.message.orEmpty().lowercase()
-                                        when {
-                                            msg.contains("reading_time_too_short") -> {
-                                                error = "Minimum 5 minutes of reading required. Please keep reading."
-                                            }
-                                            msg.contains("catch-up closes at 7pm") || msg.contains("rest_day_catchup_closed") -> {
-                                                error = "Catch-up closes at 7pm today for Bible Study, continue tomorrow."
-                                            }
-                                            msg.contains("normal_reading_locked_on_rest_day") -> {
-                                                error = "Today is a rest day. Scheduled reading resumes tomorrow."
-                                            }
-                                            else -> {
-                                                OfflineCompletionQueue(context).enqueue(
-                                                    uid,
-                                                    PendingCompletion(activeDay, sec, firstOpened, true),
-                                                )
-                                                error = "Completion saved offline. Will sync when reconnected."
-                                            }
+                                        val ex = res.exceptionOrNull() ?: Exception()
+                                        if (CompletionRetryPolicy.isRetryable(ex)) {
+                                            OfflineCompletionQueue(context).enqueue(
+                                                uid,
+                                                PendingCompletion(activeDay, sec, firstOpened, true),
+                                            )
+                                            error = "Completion saved offline. Will sync when reconnected."
+                                        } else {
+                                            error = CompletionRetryPolicy.rejectionMessage(ex)
                                         }
                                     }
                                     completeBusy = false

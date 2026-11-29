@@ -172,6 +172,13 @@ fun QuizScreen(
                                         .onSuccess { res ->
                                             result = res
                                             if (res.ok && readingCompleted) showConfetti = true
+                                            // m1: retry any completion that is still waiting to be sent, then refresh the day.
+                                            scope.launch {
+                                                repo.session.userId?.let { u ->
+                                                    runCatching { com.forgebuild.forgehouse50.data.OfflineCompletionQueue(context).processQueue(u, repo.api) }
+                                                }
+                                                runCatching { repo.api.day(day) }.onSuccess { readingCompleted = it.progress.completed }
+                                            }
                                         }
                                         .onFailure { error = ReaderErrorSanitizer.toUserMessage(it, "Could not submit quiz. Check your connection and retry.") }
                                     busy = false
@@ -217,6 +224,14 @@ private fun ResultView(res: QuizSubmitResponse, dayFullyComplete: Boolean, onHom
             Spacer(Modifier.height(8.dp))
             Text(res.message, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!dayFullyComplete) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Reading points are added when you mark the day's reading complete.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (dayFullyComplete) {
             Spacer(Modifier.height(16.dp))
