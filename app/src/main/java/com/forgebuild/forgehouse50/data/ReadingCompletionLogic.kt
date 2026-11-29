@@ -49,8 +49,13 @@ object ReadingCompletionLogic {
         isScrollInProgress: Boolean,
         dayLoaded: Boolean,
         alreadyReached: Boolean,
+        // m5: a position restored by the app is programmatic. Only a real finger/drag gesture may
+        // ever count as reaching the end; restoring a saved end position never does.
+        userGestureSeen: Boolean = true,
+        restoring: Boolean = false,
     ): Boolean {
         if (alreadyReached) return true
+        if (restoring || !userGestureSeen) return false
         return dayLoaded && isSentinelVisible && isScrollInProgress
     }
 }

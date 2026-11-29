@@ -112,6 +112,10 @@ import com.forgebuild.forgehouse50.data.AppCache
 import com.forgebuild.forgehouse50.data.DayResponse
 import com.forgebuild.forgehouse50.data.OfflineCompletionQueue
 import com.forgebuild.forgehouse50.data.CompletionRetryPolicy
+import com.forgebuild.forgehouse50.data.PrefsReaderAnchorStorage
+import com.forgebuild.forgehouse50.data.ReaderAnchorLogic
+import com.forgebuild.forgehouse50.data.ChapterShape
+import kotlinx.coroutines.flow.collectLatest
 import com.forgebuild.forgehouse50.data.PassageResponse
 import com.forgebuild.forgehouse50.data.PendingCompletion
 import com.forgebuild.forgehouse50.data.PrefsReaderPositionStorage
@@ -297,18 +301,57 @@ fun ReadScreen(
 
     val listState = rememberLazyListState()
 
-    // Restore saved reading position on entry
-    var restoredPosition by remember(activeDay, translation) { mutableStateOf(false) }
-    LaunchedEffect(chapters, activeDay, translation) {
-        if (chapters.isNotEmpty() && !restoredPosition) {
-            val saved = posStorage.getPosition(uid, activeDay, translation)
-            if (saved != null) {
-                runCatching {
-                    listState.scrollToItem(saved.scrollItemIndex, saved.scrollOffsetPx)
-                }
+    // m5: anchor-based resume. Restoring is PROGRAMMATIC and never counts as reading.
+    val anchorStore = remember { PrefsReaderAnchorStorage(context) }
+    var restoreDone by remember(activeDay) { mutableStateOf(false) }
+    var restoring by remember(activeDay) { mutableStateOf(false) }
+    var userGestureSeen by remember(activeDay) { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) userGestureSeen = true }
+    }
+
+    fun currentItemKeys(): List<String> = ReaderAnchorLogic.buildKeys(chapters) { ch ->
+        chapterPassages[ch]?.let { p -> ChapterShape(p.intros.size, p.verses.map { it.verse }, p.attribution.isNotBlank()) }
+    }
+
+    LaunchedEffect(chapters, activeDay, dayLoaded, chapterPassages.toMap()) {
+        if (restoreDone || !dayLoaded || chapters.isEmpty()) return@LaunchedEffect
+        val saved = anchorStore.get(uid, activeDay)
+        if (saved == null) { restoreDone = true; return@LaunchedEffect }
+        if (!ReaderAnchorLogic.isReadyToRestore(saved, chapters) { chapterPassages[it] != null }) return@LaunchedEffect
+        val idx = ReaderAnchorLogic.resolveIndex(saved, currentItemKeys())
+        if (idx != null) {
+            restoring = true
+            runCatching {
+                listState.scrollToItem(idx)
+                val size = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }?.size ?: 0
+                if (size > 0 && saved.offsetPermille > 0) listState.scrollBy(size * saved.offsetPermille / 1000f)
             }
-            restoredPosition = true
+            restoring = false
         }
+        restoreDone = true
+    }
+
+    fun saveAnchorNow() {
+        if (!restoreDone || restoring || !dayLoaded || activeDay in completedDays) return
+        val first = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return
+        ReaderAnchorLogic.anchorFor(first.key, listState.firstVisibleItemScrollOffset, first.size)
+            ?.let { anchorStore.save(uid, activeDay, it) }
+    }
+
+    // Debounced (~1s after scrolling settles) autosave.
+    LaunchedEffect(listState, activeDay) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collectLatest { delay(1000); saveAnchorNow() }
+    }
+
+    // Save on pause/stop/background so it survives the app being killed.
+    val anchorLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(anchorLifecycleOwner, activeDay) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE || e == Lifecycle.Event.ON_STOP) saveAnchorNow() }
+        anchorLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { saveAnchorNow(); anchorLifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     // Map each chapter to its item indices in LazyColumn
@@ -400,27 +443,13 @@ fun ReadScreen(
                     isScrollInProgress = listState.isScrollInProgress,
                     dayLoaded = dayLoaded,
                     alreadyReached = hasReachedEnd,
+                    userGestureSeen = userGestureSeen,
+                    restoring = restoring,
                 )
             ) {
                 hasReachedEnd = true
                 posStorage.setReachedEnd(uid, activeDay, true)
             }
-        }
-    }
-
-    // Save reading position continuously as user scrolls
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, currentChapterIdx) {
-        if (dayLoaded && chapters.isNotEmpty()) {
-            posStorage.setPosition(
-                uid,
-                activeDay,
-                translation,
-                SavedReaderPosition(
-                    chapterIdx = currentChapterIdx,
-                    scrollItemIndex = listState.firstVisibleItemIndex,
-                    scrollOffsetPx = listState.firstVisibleItemScrollOffset,
-                ),
-            )
         }
     }
 
@@ -1258,6 +1287,7 @@ fun ReadScreen(
                                     if (res.isSuccess) {
                                         timer.clear()
                                         posStorage.clear(uid, activeDay)
+                                        anchorStore.clear(uid, activeDay)
                                         completedDays = completedDays + activeDay
                                         dayData?.let { cur ->
                                             val upd = cur.copy(progress = cur.progress.copy(completed = true))
