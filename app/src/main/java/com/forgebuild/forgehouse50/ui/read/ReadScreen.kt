@@ -1,5 +1,28 @@
 package com.forgebuild.forgehouse50.ui.read
 
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -404,7 +427,7 @@ fun ReadScreen(
     val currentChapterIdx = currentChapterInfo?.chapterIdx ?: 0
     val currentChapter = chapters.getOrNull(currentChapterIdx)
 
-    val currentChapterProgress by remember(currentChapterInfo, listState) {
+    val currentChapterProgressState = remember(currentChapterInfo, listState) {
         derivedStateOf {
             val bounds = currentChapterInfo ?: return@derivedStateOf 0f
             val info = listState.layoutInfo
@@ -454,11 +477,11 @@ fun ReadScreen(
         }
     }
 
-    // Measured heights for header and bottom dock to guarantee zero overlap and full scroll clearance
-    var headerHeightDp by remember { mutableStateOf(116.dp) }
-    var bottomDockHeightDp by remember { mutableStateOf(140.dp) }
     val density = LocalDensity.current
-    var showFontSizeDialog by remember { mutableStateOf(false) }
+    var showSheet by remember { mutableStateOf(false) }
+    var audioVisible by remember { mutableStateOf(true) }
+    var audioExpanded by remember { mutableStateOf(false) }
+    var barsAcc by remember { mutableStateOf(ReaderChromeLogic.Acc()) }
 
     // Calm reader counters (2c): verses remaining in current chapter and chapters remaining in day
     val counterState by remember(currentChapterInfo, chapterPassages.toMap(), listState) {
@@ -542,19 +565,92 @@ fun ReadScreen(
     }
 
     val isCurrentDone = completedDays.contains(activeDay)
-    val hasMinTime = timerTick >= ReadingCompletionLogic.MINIMUM_READING_SECONDS
-    val canComplete = ReadingCompletionLogic.canMarkComplete(timerTick, hasReachedEnd)
+    // The gate (unchanged logic): read in a derived state so only a flip recomposes this scope.
+    val canComplete by remember { derivedStateOf { ReadingCompletionLogic.canMarkComplete(timerTick, hasReachedEnd) } }
+    val barMode = ReaderBottomBarLogic.mode(isCurrentDone, canComplete)
+    val pinned = ReaderBottomBarLogic.pinsBars(barMode) || selectedVerses.isNotEmpty()
+    val pinnedState = rememberUpdatedState(pinned)
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 40 } }
+    val nearEnd by remember {
+        derivedStateOf {
+            val li = listState.layoutInfo
+            li.totalItemsCount > 0 && (li.visibleItemsInfo.lastOrNull()?.index ?: 0) >= li.totalItemsCount - 2
+        }
+    }
+    val barsVisible = barsAcc.visible || pinned || atTop || nearEnd
+    val isScrollingState = remember { derivedStateOf { listState.isScrollInProgress } }
+    val nestedConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Only a real finger/mouse scroll can hide the bars; programmatic jumps never do.
+                barsAcc = ReaderChromeLogic.onScroll(
+                    barsAcc, available.y, source == NestedScrollSource.UserInput, atTop, nearEnd, pinnedState.value,
+                )
+                return Offset.Zero
+            }
+        }
+    }
 
-    // Root layout: pointerInput lives strictly on LazyColumn (Scripture surface), so bottom-dock
-    // audio playback controls never count as reading interaction.
-    Box(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        // Continuous scrollable content extending to physical bottom edge
+    fun completeDay() {
+        if (completeBusy || !canComplete) return
+        scope.launch {
+            completeBusy = true
+            error = null
+            val sec = timer.getReadingSeconds()
+            val firstOpened = timer.getFirstOpenedAt()
+            val res = runSuspendCatching {
+                repo.api.completeDay(
+                    n = activeDay,
+                    readingSeconds = sec,
+                    firstOpenedAt = firstOpened,
+                    finalChapterReached = true,
+                )
+            }
+            if (res.isSuccess) {
+                timer.clear()
+                posStorage.clear(uid, activeDay)
+                anchorStore.clear(uid, activeDay)
+                completedDays = completedDays + activeDay
+                dayData?.let { cur ->
+                    val upd = cur.copy(progress = cur.progress.copy(completed = true))
+                    dayData = upd
+                    AppCache.saveDay(context, activeDay, upd)
+                }
+                com.forgebuild.forgehouse50.widget.WidgetRefreshWorker.refreshWidgetState(context, repo)
+                com.forgebuild.forgehouse50.widget.ForgeHouseWidgetProvider.updateAll(context)
+            } else {
+                val ex = res.exceptionOrNull() ?: Exception()
+                if (CompletionRetryPolicy.isRetryable(ex)) {
+                    OfflineCompletionQueue(context).enqueue(
+                        uid,
+                        PendingCompletion(activeDay, sec, firstOpened, true),
+                    )
+                    error = "Completion saved offline. Will sync when reconnected."
+                } else {
+                    error = CompletionRetryPolicy.rejectionMessage(ex)
+                }
+            }
+            completeBusy = false
+        }
+    }
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val topChrome = statusTop + 12.dp + 52.dp
+    val bottomChrome = navBottom + 56.dp + 12.dp + 16.dp
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenW = with(density) { maxWidth.toPx() }
+        val screenH = with(density) { maxHeight.toPx() }
+        // Scripture surface: pointerInput lives strictly here, so bars/sheet/audio never count as reading interaction.
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(nestedConnection)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { barsAcc = ReaderChromeLogic.onTapToggle(barsAcc, pinnedState.value) })
+                }
                 .pointerInput(timer) {
                     awaitPointerEventScope {
                         while (true) {
@@ -564,7 +660,7 @@ fun ReadScreen(
                         }
                     }
                 },
-            contentPadding = PaddingValues(top = headerHeightDp + 8.dp, bottom = bottomDockHeightDp + 16.dp, start = 20.dp, end = 20.dp),
+            contentPadding = PaddingValues(top = topChrome + 8.dp, bottom = bottomChrome + 24.dp, start = 22.dp, end = 22.dp),
         ) {
             if (!dayLoaded) {
                 item(key = "loading_day") {
@@ -590,51 +686,36 @@ fun ReadScreen(
 
                     // Chapter heading item
                     item(key = "ch_head_${ch.first}_${ch.second}") {
-                        Column(Modifier.fillMaxWidth().padding(top = if (cIdx == 0) 8.dp else 36.dp, bottom = 12.dp)) {
-                            if (cIdx > 0) {
+                        if (cIdx == 0) {
+                            // The top bar already names the chapter: no duplicated big heading.
+                            Spacer(Modifier.height(4.dp))
+                        } else {
+                            Column(Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 12.dp)) {
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(bottom = 28.dp),
+                                    modifier = Modifier.padding(bottom = 24.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                 )
+                                Text(
+                                    "${ch.first} ${ch.second}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
-                            Text(
-                                "${ch.first} ${ch.second}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
                         }
                     }
 
                     // Intros
                     passage?.intros?.forEachIndexed { iIdx, intro ->
                         item(key = "ch_intro_${ch.first}_${ch.second}_$iIdx") {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            Text(
+                                intro.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
+                                color = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                            ) {
-                                Row(Modifier.padding(14.dp)) {
-                                    Box(
-                                        Modifier
-                                            .width(3.dp)
-                                            .height(36.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                                                RoundedCornerShape(2.dp),
-                                            ),
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        intro.text,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontSize = MaterialTheme.typography.bodyMedium.fontSize * fontScale,
-                                        fontWeight = FontWeight.Normal,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
 
@@ -671,13 +752,14 @@ fun ReadScreen(
                             Column(Modifier.fillMaxWidth()) {
                                 // Verse-level heading (Item 4)
                                 if (!v.heading_before.isNullOrBlank()) {
-                                    Spacer(Modifier.height(12.dp))
                                     Text(
                                         v.heading_before,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontStyle = FontStyle.Italic,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                        fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
                                     )
                                 }
 
@@ -690,18 +772,23 @@ fun ReadScreen(
                                     color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Transparent,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                                 ) {
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)) {
-                                        Text(
-                                            "${v.verse}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.width(28.dp).padding(top = 3.dp),
-                                        )
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp)) {
                                         Column(Modifier.weight(1f)) {
+                                            val numColor = MaterialTheme.colorScheme.primary
+                                            val body = remember(v.verse, v.text, numColor) {
+                                                buildAnnotatedString {
+                                                    withStyle(SpanStyle(fontSize = 0.7.em, baselineShift = BaselineShift.Superscript, color = numColor, fontWeight = FontWeight.SemiBold)) {
+                                                        append("${v.verse} ")
+                                                    }
+                                                    append(v.text)
+                                                }
+                                            }
                                             Text(
-                                                v.text,
+                                                body,
                                                 style = MaterialTheme.typography.bodyLarge,
-                                                fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale,
+                                                fontFamily = FontFamily.Serif,
+                                                fontSize = 15.5.sp * fontScale,
+                                                lineHeight = (15.5f * 1.55f * fontScale).sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
 
@@ -807,15 +894,20 @@ fun ReadScreen(
                         }
                     }
 
-                    // Chapter attribution (if present)
+                    // Attribution: one quiet footer at the end of the day's list (item kept for stable indices).
                     if (passage != null && passage.attribution.isNotBlank()) {
                         item(key = "ch_attr_${ch.first}_${ch.second}") {
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                passage.attribution,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (cIdx == chapters.lastIndex) {
+                                Text(
+                                    passage.attribution,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+                                )
+                            } else {
+                                Spacer(Modifier.height(1.dp))
+                            }
                         }
                     }
                 }
@@ -827,500 +919,65 @@ fun ReadScreen(
             }
         }
 
-                // Redesigned compact header (2a) & counters (2c)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .onGloballyPositioned { coordinates ->
-                    headerHeightDp = with(density) { coordinates.size.height.toDp() }
-                },
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
+        // Top chrome: opaque status area + the always-visible official wavy progress + auto-hiding slim bar.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+            Spacer(Modifier.height(statusTop))
+            ReaderWavyLine(target = currentChapterProgressState, isScrolling = isScrollingState)
+            AnimatedVisibility(
+                visible = barsVisible,
+                enter = slideInVertically(tween(250)) { -it } + fadeIn(tween(250)),
+                exit = slideOutVertically(tween(250)) { -it } + fadeOut(tween(200)),
             ) {
-                // Row 1: Back arrow, Title (never truncates mid-word), translation chip, Aa text size, Add note
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-
-                    // Title with Book & Chapter - never truncates mid-word
-                    Text(
-                        text = "${currentChapter?.first.orEmpty()} ${currentChapter?.second ?: 1}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp),
-                    )
-
-                    // Compact translation chip (tap opens bottom sheet)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .clickable { showTranslationPicker = true },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.LibraryBooks,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                translation.removePrefix("versewell-").uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-
-                    // Text size button (compact 48dp action target)
-                    IconButton(
-                        onClick = { showFontSizeDialog = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                        ) {
-                            Text(
-                                "Aa",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-
-                    // Note shortcut (compact 48dp action target)
-                    IconButton(
-                        onClick = {
-                            val cur = currentChapter
-                            onAddNote(activeDay, cur?.first.orEmpty(), cur?.second ?: 1, "1", "observation")
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                        ) {
-                            Box(modifier = Modifier.padding(6.dp), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Filled.Edit,
-                                    contentDescription = "Add note",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Row 2 (slim, optional): Day tabs only when catch-up or read-ahead exist
-                if (days.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        days.forEachIndexed { idx, d ->
-                            FilterChip(
-                                selected = activeIdx == idx,
-                                onClick = { activeIdx = idx },
-                                label = {
-                                    Text("Day $d${if (completedDays.contains(d)) " (Done)" else ""}")
-                                },
-                            )
-                        }
-                    }
-                }
-
-                // Row 3: Chapter indicator + chapter nav shortcuts + calm verses/chapters remaining counter chip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Chapter number with real total (never truncated)
-                    Text(
-                        text = "Chapter ${currentChapterIdx + 1} of ${chapters.size}${if (days.size > 1) " · Day $activeDay" else ""}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-
-                    // Small chapter navigation shortcuts
-                    IconButton(
-                        onClick = {
-                            if (currentChapterIdx > 0) {
-                                val targetBounds = chapterBoundsList.getOrNull(currentChapterIdx - 1)
-                                if (targetBounds != null) {
-                                    scope.launch { listState.animateScrollToItem(targetBounds.startIndex) }
-                                }
-                            }
-                        },
-                        enabled = currentChapterIdx > 0,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous chapter", Modifier.size(18.dp))
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (currentChapterIdx < chapters.lastIndex) {
-                                val targetBounds = chapterBoundsList.getOrNull(currentChapterIdx + 1)
-                                if (targetBounds != null) {
-                                    scope.launch { listState.animateScrollToItem(targetBounds.startIndex) }
-                                }
-                            }
-                        },
-                        enabled = currentChapterIdx < chapters.lastIndex,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next chapter", Modifier.size(18.dp))
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    // Calm Counters Chip (2c)
-                    if (isCurrentDone) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        ) {
-                            Text(
-                                "Completed",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    } else if (versesLeft > 0 || chaptersLeft > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                        ) {
-                            val counterText = if (chaptersLeft > 0) {
-                                "$versesLeft verses · $chaptersLeft ch left"
-                            } else {
-                                "$versesLeft verses left"
-                            }
-                            Text(
-                                counterText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-
-                // Thin progress bar for current chapter (height 3dp, resets per chapter)
-                ExpressiveLinearProgress(
-                    progress = { currentChapterProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(3.dp),
-                    color = MaterialTheme.colorScheme.primary,
+                ReaderTopBar(
+                    title = ReaderChromeLogic.title(currentChapter?.first.orEmpty(), currentChapter?.second ?: 1, currentChapterIdx, chapters.size),
+                    translationLabel = translation.removePrefix("versewell-").uppercase(),
+                    onBack = onBack,
+                    onTitleClick = { showSheet = true },
+                    onTranslationClick = { showTranslationPicker = true },
+                    onMoreClick = { showSheet = true },
                 )
             }
         }
 
-        // ONE bottom dock composable (2b): owns all bottom UI and reserves real height in contentPadding
-        Surface(
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.98f),
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .onGloballyPositioned { coordinates ->
-                    bottomDockHeightDp = with(density) { coordinates.size.height.toDp() }
-                }
-                .animateContentSize(),
+        // Floating opaque bottom bar (timer ring + Mark complete). Never auto-hides while Mark complete is enabled.
+        AnimatedVisibility(
+            visible = barsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(250)) { it } + fadeIn(tween(250)),
+            exit = slideOutVertically(tween(250)) { it } + fadeOut(tween(200)),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                if (selectedVerses.isNotEmpty()) {
-                    // Verse Selected State (never overlaps timer: replaces timer inside dock, with timer chip visible)
-                    val rangeText = ScriptureReferenceUtils.formatVerseRange(selectedVerses).orEmpty()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = "v. $rangeText",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-
-                        // Running timer chip remains visible in selection state
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                        ) {
-                            val m = timerTick / 60
-                            val s = timerTick % 60
-                            Text(
-                                text = String.format("%d:%02d", m, s),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        FilledTonalButton(
-                            onClick = {
-                                val cur = currentChapter
-                                val b = cur?.first.orEmpty()
-                                val c = cur?.second ?: 0
-                                val v = rangeText
-                                selectedVerses = emptySet()
-                                onAddNote(activeDay, b, c, v, "question")
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Filled.HelpOutline, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Question", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        Button(
-                            onClick = {
-                                val cur = currentChapter
-                                val b = cur?.first.orEmpty()
-                                val c = cur?.second ?: 0
-                                val v = rangeText
-                                selectedVerses = emptySet()
-                                onAddNote(activeDay, b, c, v, "observation")
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Filled.Edit, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Add note", style = MaterialTheme.typography.labelMedium)
-                        }
-
-                        IconButton(
-                            onClick = { selectedVerses = emptySet() },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(Icons.Filled.Close, "Clear selection", Modifier.size(18.dp))
-                        }
-                    }
-                } else {
-                    // Reading State
-                    if (isCurrentDone) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (days.size > 1) "Day $activeDay reading complete" else "Reading complete",
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            ExpressiveButton(onClick = { onOpenQuiz(activeDay) }) {
-                                Icon(Icons.Filled.Quiz, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Quiz")
-                            }
-                        }
-                        if (days.size > 1 && activeIdx < days.lastIndex && !completedDays.contains(days[activeIdx + 1])) {
-                            Spacer(Modifier.height(8.dp))
-                            ExpressiveButton(
-                                onClick = { activeIdx++ },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Continue with day ${days[activeIdx + 1]}")
-                            }
-                        }
-                    } else {
-                        // Timer & encouragement row
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            if (isIdlePaused) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Pause,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        ReaderErrorSanitizer.pauseBannerText(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
-                            } else {
-                                val encouragement = remember(timerTick) {
-                                    ReaderEncouragement.getMessage(timerTick)
-                                }
-                                if (!encouragement.isNullOrBlank()) {
-                                    Text(
-                                        encouragement,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-
-                            val m = timerTick / 60
-                            val s = timerTick % 60
-                            Text(
-                                String.format("%d:%02d / 5:00", m, s),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasMinTime) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        // Helper text when day completion is disabled
-                        if (!canComplete) {
-                            val helper = ReadingCompletionLogic.completionHelperText(
-                                readingSeconds = timerTick,
-                                hasReachedEnd = hasReachedEnd,
-                                lastChapterTitle = lastChapterTitle,
-                            )
-                            if (helper.isNotBlank()) {
-                                Text(
-                                    helper,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.padding(bottom = 6.dp),
-                                )
-                            }
-                        }
-
-                        if (error != null) {
-                            Text(
-                                error.orEmpty(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(bottom = 6.dp),
-                            )
-                        }
-
-                        // Complete Day Button
-                        ExpressiveButton(
-                            onClick = {
-                                if (completeBusy || !canComplete) return@ExpressiveButton
-                                scope.launch {
-                                    completeBusy = true
-                                    error = null
-                                    val sec = timer.getReadingSeconds()
-                                    val firstOpened = timer.getFirstOpenedAt()
-                                    val res = runSuspendCatching {
-                                        repo.api.completeDay(
-                                            n = activeDay,
-                                            readingSeconds = sec,
-                                            firstOpenedAt = firstOpened,
-                                            finalChapterReached = true,
-                                        )
-                                    }
-                                    if (res.isSuccess) {
-                                        timer.clear()
-                                        posStorage.clear(uid, activeDay)
-                                        anchorStore.clear(uid, activeDay)
-                                        completedDays = completedDays + activeDay
-                                        dayData?.let { cur ->
-                                            val upd = cur.copy(progress = cur.progress.copy(completed = true))
-                                            dayData = upd
-                                            AppCache.saveDay(context, activeDay, upd)
-                                        }
-                                        com.forgebuild.forgehouse50.widget.WidgetRefreshWorker.refreshWidgetState(context, repo)
-                                        com.forgebuild.forgehouse50.widget.ForgeHouseWidgetProvider.updateAll(context)
-                                    } else {
-                                        val ex = res.exceptionOrNull() ?: Exception()
-                                        if (CompletionRetryPolicy.isRetryable(ex)) {
-                                            OfflineCompletionQueue(context).enqueue(
-                                                uid,
-                                                PendingCompletion(activeDay, sec, firstOpened, true),
-                                            )
-                                            error = "Completion saved offline. Will sync when reconnected."
-                                        } else {
-                                            error = CompletionRetryPolicy.rejectionMessage(ex)
-                                        }
-                                    }
-                                    completeBusy = false
-                                }
-                            },
-                            Modifier.fillMaxWidth(),
-                            enabled = canComplete,
-                            busy = completeBusy,
-                        ) {
-                            Text("Mark day $activeDay reading complete")
-                        }
-                    }
-                }
-            }
+            val selection = if (selectedVerses.isNotEmpty()) {
+                val rangeText = ScriptureReferenceUtils.formatVerseRange(selectedVerses).orEmpty()
+                ReaderSelectionUi(
+                    rangeText = rangeText,
+                    onQuestion = {
+                        val cur = currentChapter
+                        selectedVerses = emptySet()
+                        onAddNote(activeDay, cur?.first.orEmpty(), cur?.second ?: 0, rangeText, "question")
+                    },
+                    onNote = {
+                        val cur = currentChapter
+                        selectedVerses = emptySet()
+                        onAddNote(activeDay, cur?.first.orEmpty(), cur?.second ?: 0, rangeText, "observation")
+                    },
+                    onClear = { selectedVerses = emptySet() },
+                )
+            } else null
+            ReaderBottomBar(
+                mode = barMode,
+                seconds = { timerTick },
+                hasReachedEnd = hasReachedEnd,
+                idlePaused = isIdlePaused,
+                doneLabel = if (days.size > 1) "Day $activeDay complete" else "Reading complete",
+                busy = completeBusy,
+                error = error,
+                selection = selection,
+                nextDayLabel = if (days.size > 1 && activeIdx < days.lastIndex && !completedDays.contains(days[activeIdx + 1])) "Day ${days[activeIdx + 1]}" else null,
+                onComplete = { completeDay() },
+                onQuiz = { onOpenQuiz(activeDay) },
+                onNextDay = { activeIdx++ },
+                modifier = Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 12.dp),
+            )
         }
 
         // Floating audio control with progress ring (k11 / FH-011)
@@ -1370,14 +1027,21 @@ fun ReadScreen(
                 }
             }
         }
-        if (floatingAudioState.mode != FloatingAudioMode.HIDDEN) {
-            FloatingAudioControl(
+        if (audioVisible && floatingAudioState.mode != FloatingAudioMode.HIDDEN) {
+            ReaderAudioLayer(
                 state = floatingAudioState,
                 playerState = playerState,
                 currentChapter = curCh,
+                translationLabel = translation.removePrefix("versewell-").uppercase(),
                 currentChapterKey = curAudioKey,
                 isCurrentDownloaded = curLocalRow != null || curDownloadState is ChapterAudioDownloadState.Downloaded,
                 currentDownloadState = curDownloadState,
+                expanded = audioExpanded,
+                onExpandedChange = { audioExpanded = it },
+                screenW = screenW, screenH = screenH,
+                insetTop = with(density) { statusTop.toPx() },
+                insetBottom = with(density) { navBottom.toPx() },
+                reservedBottom = with(density) { (56.dp + 12.dp + 16.dp).toPx() },
                 onPrimaryTap = {
                     when (floatingAudioState.mode) {
                         FloatingAudioMode.PLAYING, FloatingAudioMode.PAUSED -> {
@@ -1456,85 +1120,35 @@ fun ReadScreen(
                     }
                 },
                 onSeekFraction = { playerController.seekToFraction(it) },
-                onCycleSpeed = { playerController.cycleSpeed() },
+                onSetSpeed = { playerController.setSpeed(it) },
                 onClosePlayer = { playerController.stopAndDismiss() },
                 onStartOver = { playerController.startOver() },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = bottomDockHeightDp + 14.dp),
             )
         }
 
-        // Compact font size dialog (Aa)
-        if (showFontSizeDialog) {
-            AlertDialog(
-                onDismissRequest = { showFontSizeDialog = false },
-                title = {
-                    Text(
-                        "Text size",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+        if (showSheet) {
+            ReaderSheet(
+                days = days, activeIdx = activeIdx, completedDays = completedDays,
+                chapters = chapters.mapIndexed { i, c ->
+                    ReaderSheetChapter("${c.first} ${c.second}", passed = isCurrentDone || i < currentChapterIdx, current = i == currentChapterIdx)
                 },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    fontScale = (fontScale - 0.1f).coerceAtLeast(0.85f)
-                                    repo.session.fontScale = fontScale
-                                },
-                            ) {
-                                Text("A-", fontWeight = FontWeight.Bold)
-                            }
-                            Slider(
-                                value = fontScale,
-                                onValueChange = {
-                                    fontScale = it
-                                    repo.session.fontScale = it
-                                },
-                                valueRange = 0.85f..1.6f,
-                                steps = 6,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = {
-                                    fontScale = (fontScale + 0.1f).coerceAtMost(1.6f)
-                                    repo.session.fontScale = fontScale
-                                },
-                            ) {
-                                Text("A+", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        ) {
-                            Text(
-                                "The word of God is living and active.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontSize = MaterialTheme.typography.bodyMedium.fontSize * fontScale,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
-                    }
+                remainingLine = ReaderChromeLogic.remainingLine(versesLeft, chaptersLeft),
+                fontScale = fontScale,
+                audioSupported = isAudioSupported, audioVisible = audioVisible,
+                onSelectDay = { activeIdx = it; showSheet = false },
+                onJumpToChapter = { i ->
+                    showSheet = false
+                    chapterBoundsList.getOrNull(i)?.let { b -> scope.launch { listState.animateScrollToItem(b.startIndex) } }
                 },
-                confirmButton = {
-                    TextButton(onClick = { showFontSizeDialog = false }) {
-                        Text("Done")
-                    }
+                onFontScale = { fontScale = it; repo.session.fontScale = it },
+                onAddNote = {
+                    showSheet = false
+                    val cur = currentChapter
+                    onAddNote(activeDay, cur?.first.orEmpty(), cur?.second ?: 1, "1", "observation")
                 },
+                onToggleAudio = { audioVisible = !audioVisible; if (!audioVisible) audioExpanded = false },
+                onOpenTranslations = { showSheet = false; showTranslationPicker = true },
+                onDismiss = { showSheet = false },
             )
         }
 
@@ -1624,334 +1238,4 @@ fun ReadScreen(
 private fun cleanFootnoteText(raw: String): String {
     val stripped = raw.replace(Regex("^(?:[a-zA-Z]{1,2}[.)\\s]\\s*|\\d{1,2}[.)\\s]\\s*)+"), "")
     return stripped.trim().ifEmpty { raw.trim() }
-}
-
-
-@Composable
-private fun FloatingAudioControl(
-    state: FloatingAudioUiState,
-    playerState: AudioPlayerUiState,
-    currentChapter: Pair<String, Int>?,
-    currentChapterKey: String?,
-    isCurrentDownloaded: Boolean,
-    currentDownloadState: ChapterAudioDownloadState,
-    onPrimaryTap: () -> Unit,
-    onPlayCurrentChapter: () -> Unit,
-    onDownloadCurrentChapter: () -> Unit,
-    onCancelCurrentDownload: () -> Unit,
-    onDeleteCurrentChapter: () -> Unit,
-    onSeekFraction: (Float) -> Unit,
-    onCycleSpeed: () -> Unit,
-    onClosePlayer: () -> Unit,
-    onStartOver: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(state.mode) {
-        if (state.mode == FloatingAudioMode.DOWNLOAD_FAILED) {
-            expanded = true
-        }
-    }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                modifier = Modifier.widthIn(min = 240.dp, max = 310.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.Headphones,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = state.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = state.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                        IconButton(onClick = { expanded = false }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Collapse audio controls", modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    if (state.hasActivePlayer) {
-                        Slider(
-                            value = playerState.progressFraction,
-                            onValueChange = onSeekFraction,
-                            valueRange = 0f..1f,
-                            modifier = Modifier.fillMaxWidth().height(26.dp),
-                        )
-                        if (playerState.resumeFromMs != null && !playerState.isPlaying) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = com.forgebuild.forgehouse50.audio.AudioResumePolicy.resumeLabel(playerState.resumeFromMs),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                TextButton(onClick = onStartOver) { Text("Start over") }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilledTonalButton(
-                                onClick = onPrimaryTap,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    if (playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (playerState.isPlaying) "Pause" else "Play", style = MaterialTheme.typography.labelMedium)
-                            }
-                            Surface(
-                                onClick = onCycleSpeed,
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                            ) {
-                                Text(
-                                    text = state.speedLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = {
-                                onClosePlayer()
-                                expanded = false
-                            }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = "Stop audio", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-
-                    val viewingOtherChapter = currentChapter != null &&
-                        playerState.activeChapterKey != null &&
-                        playerState.activeChapterKey != currentChapterKey
-                    if (!state.hasActivePlayer || viewingOtherChapter) {
-                        if (viewingOtherChapter) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        }
-                        val chLabel = currentChapter?.let { "${it.first} ${it.second}" } ?: "This chapter"
-                        when (currentDownloadState) {
-                            is ChapterAudioDownloadState.Connecting,
-                            is ChapterAudioDownloadState.Downloading -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = if (currentDownloadState is ChapterAudioDownloadState.Downloading) {
-                                            "Downloading $chLabel (${(currentDownloadState.fraction * 100).toInt()}%)"
-                                        } else {
-                                            "Preparing $chLabel…"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = onCancelCurrentDownload) {
-                                        Text("Cancel")
-                                    }
-                                }
-                            }
-                            else -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    if (isCurrentDownloaded) {
-                                        FilledTonalButton(
-                                            onClick = onPlayCurrentChapter,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        ) {
-                                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Play $chLabel", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                        IconButton(onClick = onDeleteCurrentChapter, modifier = Modifier.size(34.dp)) {
-                                            Icon(
-                                                Icons.Filled.Delete,
-                                                contentDescription = "Delete $chLabel audio",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = onDownloadCurrentChapter,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Download $chLabel audio", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if (isCurrentDownloaded) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(onClick = onDeleteCurrentChapter) {
-                                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.error)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Remove chapter audio", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-
-                    if (!state.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = state.errorMessage,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (state.hasActivePlayer || state.mode == FloatingAudioMode.READY || state.mode == FloatingAudioMode.DOWNLOADING || state.mode == FloatingAudioMode.DOWNLOAD_FAILED) {
-                Surface(
-                    onClick = { expanded = !expanded },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 4.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(Icons.Filled.Tune, contentDescription = "Audio controls", modifier = Modifier.size(15.dp))
-                        if (state.hasActivePlayer) {
-                            Text(
-                                text = state.speedLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                onClick = {
-                    if (state.mode == FloatingAudioMode.DOWNLOADING) {
-                        expanded = !expanded
-                    } else {
-                        onPrimaryTap()
-                    }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                modifier = Modifier.size(56.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (state.isIndeterminate) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(52.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            strokeWidth = 3.5.dp,
-                        )
-                    } else {
-                        CircularProgressIndicator(
-                            progress = { state.ringProgress },
-                            modifier = Modifier.size(52.dp),
-                            color = when (state.mode) {
-                                FloatingAudioMode.DOWNLOAD_FAILED -> MaterialTheme.colorScheme.error
-                                FloatingAudioMode.PLAYING, FloatingAudioMode.PAUSED, FloatingAudioMode.DOWNLOADING -> MaterialTheme.colorScheme.primary
-                                FloatingAudioMode.READY -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                FloatingAudioMode.NEEDS_DOWNLOAD, FloatingAudioMode.HIDDEN -> MaterialTheme.colorScheme.outlineVariant
-                            },
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            strokeWidth = 3.5.dp,
-                        )
-                    }
-                    val icon = when (state.mode) {
-                        FloatingAudioMode.PLAYING -> Icons.Filled.Pause
-                        FloatingAudioMode.PAUSED, FloatingAudioMode.READY -> Icons.Filled.PlayArrow
-                        FloatingAudioMode.DOWNLOADING -> Icons.Filled.Download
-                        FloatingAudioMode.DOWNLOAD_FAILED -> Icons.Filled.ErrorOutline
-                        FloatingAudioMode.NEEDS_DOWNLOAD, FloatingAudioMode.HIDDEN -> Icons.Filled.Headphones
-                    }
-                    val tint = when (state.mode) {
-                        FloatingAudioMode.DOWNLOAD_FAILED -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.primary
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = when (state.mode) {
-                            FloatingAudioMode.PLAYING -> "Pause audio"
-                            FloatingAudioMode.PAUSED, FloatingAudioMode.READY -> "Play audio"
-                            FloatingAudioMode.DOWNLOADING -> "Audio download progress"
-                            FloatingAudioMode.DOWNLOAD_FAILED -> "Retry audio download"
-                            FloatingAudioMode.NEEDS_DOWNLOAD, FloatingAudioMode.HIDDEN -> "Download chapter audio"
-                        },
-                        tint = tint,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-        }
-    }
 }
