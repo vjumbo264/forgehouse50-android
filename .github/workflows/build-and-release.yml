@@ -72,9 +72,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set +e
           ./gradlew :app:assembleRelease --no-daemon \
             -PforgebuildVersionCode="${{ steps.meta.outputs.code }}" \
-            -PforgebuildVersionName="${{ steps.meta.outputs.name }}"
+            -PforgebuildVersionName="${{ steps.meta.outputs.name }}" 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "^e: |error:|ERROR|Missing class|R8|What went wrong|Caused by" -A1 /tmp/build.log | head -30 | while read -r l; do echo "::error::${l:0:400}"; done
+          fi
+          exit $rc
 
       - name: Package artifacts & metadata
         id: artifacts
