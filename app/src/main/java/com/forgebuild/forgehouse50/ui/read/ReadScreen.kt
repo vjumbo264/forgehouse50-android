@@ -2,6 +2,7 @@ package com.forgebuild.forgehouse50.ui.read
 
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -578,7 +579,10 @@ fun ReadScreen(
         }
     }
     val barsVisible = barsAcc.visible || pinned || atTop || nearEnd
-    val isScrollingState = remember { derivedStateOf { listState.isScrollInProgress } }
+    // Wave only while the finger is actually dragging the text. isScrollInProgress stays true during
+    // the fling after release (and for programmatic jumps), which kept the line wavy "by itself".
+    val isDraggedByFinger = listState.interactionSource.collectIsDraggedAsState()
+    val isScrollingState = isDraggedByFinger
     val nestedConnection = remember(listState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {

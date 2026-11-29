@@ -56,6 +56,26 @@ object ReadingSession {
         val restDayMessage: String? = null,
     )
 
+    /** What the Today card should headline while the member is catching up:
+     *  the outstanding day(s) they will actually read, not today's calendar day. */
+    data class CatchUpHeader(
+        val label: String,
+        val lines: List<Pair<Int, String>>,
+        val chapterCount: Int,
+    )
+
+    fun catchUpHeader(plan: SessionPlan?, progress: ProgressResponse?, totalDays: Int = 50): CatchUpHeader? {
+        if (plan == null || !plan.catchup || plan.days.isEmpty()) return null
+        val byNum = progress?.days.orEmpty().associateBy { it.day_number }
+        val lines = plan.days.map { d -> d to (byNum[d]?.assignment?.takeIf { it.isNotBlank() } ?: "Day $d reading") }
+        val chapters = plan.days.sumOf { byNum[it]?.chapter_count ?: 0 }
+        return CatchUpHeader(
+            label = "Day ${plan.days.joinToString(" + ")} of $totalDays",
+            lines = lines,
+            chapterCount = chapters,
+        )
+    }
+
     private fun parseDate(s: String?): LocalDate? =
         s?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
 

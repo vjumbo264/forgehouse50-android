@@ -1,0 +1,6 @@
+# Issues reported Nov 30 (Victor) and fixes
+
+1. **Admin > Releases stuck at v40.** Cause: backend release sync sent the stored GITHUB_PAT; when GitHub rejected it (401) the sync quit silently, so v41+ never reached the dashboard. Fix (backend b9c5d33): retry anonymously (repo is public), isolate per-release errors, record and return `sync_status`. Regression test `release_sync_resilience_test.mjs`.
+2. **Today card shows the newest day while catching up.** Member had finished 18 days; the card headlined Day 36 (today's calendar day) though the button said "Catch up: days 19 + 20". Fix: while in catch-up the card headlines the outstanding day(s) and their chapters (`ReadingSession.catchUpHeader`). Test `CatchUpHeaderTest`.
+3. **Reader wavy line kept waving after release.** Cause: wave was driven by `isScrollInProgress`, which stays true through the post-release fling. Fix: driven by finger drag (`listState.interactionSource` dragged state), fade-out 120 ms.
+4. **Audio seek bar wave poked past the playhead.** Cause: separate wavy indicator layered behind a Slider with different insets. Fix: the wavy indicator is the Slider's own track slot with a 10 dp gap at the playhead, flat while seeking.

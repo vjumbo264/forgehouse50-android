@@ -545,34 +545,65 @@ fun HomeScreen(
                             Column(Modifier.padding(22.dp)) {
                                 if (today?.is_reading_day == true && block != null) {
                                     val a = block.assignment
-                                    Text(
-                                        "Day ${block.day_number} of ${today?.programme?.total_days ?: 50}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        a?.summary ?: "Today's reading",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    if (a != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        val posStorage = remember { com.forgebuild.forgehouse50.data.PrefsReaderPositionStorage(context) }
-                                        val savedPos = if (!block.completed && block.reading_seconds > 0) {
-                                            posStorage.getPosition(repo.session.userId ?: "local", block.day_number, repo.session.translationId ?: com.forgebuild.forgehouse50.data.Repository.KJV_ID)
-                                        } else null
-                                        val chapterLabel = if (savedPos != null && a.chapter_count > 1) {
-                                            "Chapter ${(savedPos.chapterIdx + 1).coerceIn(1, a.chapter_count)} of ${a.chapter_count} · about ${a.est_minutes} min"
-                                        } else {
-                                            "${a.chapter_count} chapter${if (a.chapter_count > 1) "s" else ""} · about ${a.est_minutes} min"
-                                        }
+                                    val cuHeader = if (!block.completed) ReadingSession.catchUpHeader(plan, progress, today?.programme?.total_days ?: 50) else null
+                                    if (cuHeader != null) {
                                         Text(
-                                            chapterLabel,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            cuHeader.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
+                                        cuHeader.lines.forEach { (dayNo, summary) ->
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                "Day $dayNo",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Text(
+                                                summary,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        if (cuHeader.chapterCount > 0) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                "${cuHeader.chapterCount} chapters",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            "Day ${block.day_number} of ${today?.programme?.total_days ?: 50}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            a?.summary ?: "Today's reading",
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (a != null) {
+                                            Spacer(Modifier.height(4.dp))
+                                            val posStorage = remember { com.forgebuild.forgehouse50.data.PrefsReaderPositionStorage(context) }
+                                            val savedPos = if (!block.completed && block.reading_seconds > 0) {
+                                                posStorage.getPosition(repo.session.userId ?: "local", block.day_number, repo.session.translationId ?: com.forgebuild.forgehouse50.data.Repository.KJV_ID)
+                                            } else null
+                                            val chapterLabel = if (savedPos != null && a.chapter_count > 1) {
+                                                "Chapter ${(savedPos.chapterIdx + 1).coerceIn(1, a.chapter_count)} of ${a.chapter_count} · about ${a.est_minutes} min"
+                                            } else {
+                                                "${a.chapter_count} chapter${if (a.chapter_count > 1) "s" else ""} · about ${a.est_minutes} min"
+                                            }
+                                            Text(
+                                                chapterLabel,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.height(20.dp))
                                     if (block.completed) {

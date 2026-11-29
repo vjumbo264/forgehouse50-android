@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -123,6 +124,8 @@ fun rememberAnimationsEnabled(): Boolean {
  */
 @Composable
 fun ReaderWavyLine(target: State<Float>, isScrolling: State<Boolean>, modifier: Modifier = Modifier) {
+    // [isScrolling] now means "finger is on the list and dragging" (see ReadScreen); flings and
+    // programmatic jumps keep the line flat.
     val animOn = rememberAnimationsEnabled()
     val shown = animateFloatAsState(
         targetValue = target.value.coerceIn(0f, 1f),
@@ -131,7 +134,7 @@ fun ReaderWavyLine(target: State<Float>, isScrolling: State<Boolean>, modifier: 
     )
     val amp = animateFloatAsState(
         targetValue = ReaderChromeLogic.waveAmplitude(isScrolling.value, animOn),
-        animationSpec = if (animOn) tween(300) else snap(),
+        animationSpec = if (animOn) tween(120) else snap(),
         label = "readerWaveAmp",
     )
     LinearWavyProgressIndicator(
@@ -502,22 +505,33 @@ private fun ReaderAudioCard(
                 if (state.hasActivePlayer) IconButton(onClick = onClosePlayer) { Icon(Icons.Filled.Close, "Stop and close audio") }
             }
             if (state.hasActivePlayer) {
-                Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
-                    LinearWavyProgressIndicator(
-                        progress = { playerState.progressFraction }, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(12.dp),
-                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        amplitude = { if (playerState.isPlaying) 1f else 0f },
-                    )
-                    // Official Slider supplies the draggable thumb; its own track is hidden behind the wavy indicator.
-                    Slider(
-                        value = playerState.progressFraction, onValueChange = onSeekFraction, valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
-                            activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
-                        ),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek audio" },
-                    )
-                }
+                val seekSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val seeking by seekSource.collectIsDraggedAsState()
+                val seekAmp by animateFloatAsState(
+                    targetValue = if (playerState.isPlaying && !seeking) 1f else 0f,
+                    animationSpec = tween(150), label = "seekWaveAmp",
+                )
+                // The wavy track is drawn in the Slider's own track slot, so it is positioned by the
+                // Slider itself: it stops a fixed gap before the playhead and can never poke past it.
+                Slider(
+                    value = playerState.progressFraction, onValueChange = onSeekFraction, valueRange = 0f..1f,
+                    interactionSource = seekSource,
+                    thumb = { SliderDefaults.Thumb(interactionSource = seekSource) },
+                    track = { sliderState ->
+                        val frac = if (sliderState.valueRange.endInclusive > sliderState.valueRange.start)
+                            ((sliderState.value - sliderState.valueRange.start) /
+                                (sliderState.valueRange.endInclusive - sliderState.valueRange.start)).coerceIn(0f, 1f) else 0f
+                        LinearWavyProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier.fillMaxWidth().height(12.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            gapSize = 10.dp,
+                            amplitude = { seekAmp },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek audio" },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(AudioLogic.formatDurationMs(playerState.positionMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(AudioLogic.formatDurationMs(playerState.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
