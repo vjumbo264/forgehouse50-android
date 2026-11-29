@@ -34,9 +34,11 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
       - name: Render reader screenshots
+        env:
+          READER_SHOTS_DIR: ${{ github.workspace }}/docs/screenshots/reader
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests '*ReaderScreenshotTest*' --no-daemon -Dreader.shots.dir=$PWD/docs/screenshots/reader 2>&1 | tail -40 || true
+          ./gradlew :app:testDebugUnitTest --tests '*ReaderScreenshotTest*' --no-daemon 2>&1 | tail -40 || true
           ls docs/screenshots/reader 2>/dev/null | wc -l
       - name: Commit screenshots
         run: |

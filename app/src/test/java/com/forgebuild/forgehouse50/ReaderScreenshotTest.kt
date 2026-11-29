@@ -124,7 +124,7 @@ class ReaderScreenshotTest {
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1500)
         val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
-        val dir = File(System.getProperty("reader.shots.dir") ?: "build/reader-shots").apply { mkdirs() }
+        val dir = File(System.getenv("READER_SHOTS_DIR") ?: "build/reader-shots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
