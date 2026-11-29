@@ -40,9 +40,19 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --tests '*ReaderScreenshotTest*' --no-daemon 2>&1 | tail -40 || true
           ls docs/screenshots/reader 2>/dev/null | wc -l
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-screenshots
+          path: docs/screenshots/reader
+          if-no-files-found: warn
       - name: Commit screenshots
+        continue-on-error: true
         run: |
+          set -x
           git config user.name "ForgeHouse Builder"
           git config user.email builder@forgehouse50.local
-          git add docs/screenshots/reader || true
-          git diff --cached --quiet || (git commit -m "docs: reader screenshots from CI" && git pull --rebase origin reader-ui-nov29 && git push origin HEAD:reader-ui-nov29)
+          git status --short | head -5
+          git add docs/screenshots/reader
+          git commit -m "docs: reader screenshots from CI"
+          git push origin HEAD:reader-ui-nov29
