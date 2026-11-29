@@ -121,7 +121,13 @@ jobs:
           PYEOF
 
       - name: Static APK analysis (m2)
-        run: tools/apk_checks.sh "app/build/outputs/apk/release/app-release.apk" "${{ steps.meta.outputs.code }}"
+        run: |
+          set +e
+          tools/apk_checks.sh "app/build/outputs/apk/release/app-release.apk" "${{ steps.meta.outputs.code }}" 2>&1 | tee /tmp/checks.log
+          rc=${PIPESTATUS[0]}
+          # surface the findings as annotations (readable through the Checks API)
+          grep -E "RED FLAG|Verified using|^package:|sdkVersion|native-code|ABIs|No native|zipalign|testOnly" /tmp/checks.log | head -25 | while read -r l; do echo "::notice::${l:0:300}"; done
+          exit $rc
 
       - name: Upload build outputs
         uses: actions/upload-artifact@v4
