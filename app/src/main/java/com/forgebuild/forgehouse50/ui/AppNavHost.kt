@@ -564,7 +564,7 @@ fun AppNavHost(
             is UpdateUiState.Error -> {
                 AlertDialog(
                     onDismissRequest = { UpdateManager.dismissError() },
-                    title = { Text("Update failed") },
+                    title = { Text(if (UpdateManager.lastInstallFailure.collectAsState().value != null) "Install failed" else "Update failed") },
                     text = {
                         Text(
                             if (s.apkUrl != null) "${s.message}\n\nTap below to open in your browser instead." else s.message,
@@ -582,7 +582,15 @@ fun AppNavHost(
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { UpdateManager.dismissError() }) { Text("Cancel") }
+                        val installFailure = UpdateManager.lastInstallFailure.collectAsState().value
+                        if (installFailure != null) {
+                            TextButton(onClick = {
+                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Install details", installFailure.copyText()))
+                            }) { Text("Copy details") }
+                        } else {
+                            TextButton(onClick = { UpdateManager.dismissError() }) { Text("Cancel") }
+                        }
                     },
                 )
             }

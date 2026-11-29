@@ -23,6 +23,21 @@ object UpdateManager {
     private val _uiState = MutableStateFlow<UpdateUiState>(UpdateUiState.UpToDate)
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
 
+    private val _lastInstallFailure = MutableStateFlow<InstallFailure?>(null)
+    val lastInstallFailure: StateFlow<InstallFailure?> = _lastInstallFailure.asStateFlow()
+
+    /** Called by the install result receiver when the system reports a failed install (m2). */
+    fun onInstallFailure(failure: InstallFailure) {
+        _lastInstallFailure.value = failure
+        val current = when (val st = _uiState.value) {
+            is UpdateUiState.ReadyToInstall -> st.update
+            is UpdateUiState.PermissionRequired -> st.update
+            is UpdateUiState.Error -> st.update
+            else -> null
+        }
+        _uiState.value = UpdateUiState.Error(current, failure.userMessage, null)
+    }
+
     private var activeDownloadJob: Job? = null
     private var initialized = false
 
@@ -270,7 +285,7 @@ object UpdateManager {
             UpdateChecker.openUnknownAppSourcesSettings(context)
         } else {
             _uiState.value = ready
-            UpdateChecker.installApk(context, ready.apkFile)
+            ApkInstaller.install(context, ready.apkFile, ready.update.versionCode)
         }
     }
 
@@ -283,7 +298,7 @@ object UpdateManager {
         if (state is UpdateUiState.PermissionRequired) {
             if (UpdateChecker.canRequestPackageInstalls(context)) {
                 _uiState.value = UpdateUiState.ReadyToInstall(state.update, state.apkFile)
-                UpdateChecker.installApk(context, state.apkFile)
+                ApkInstaller.install(context, state.apkFile, state.update.versionCode)
             }
         }
     }

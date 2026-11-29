@@ -19,6 +19,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.meta.outputs.code }}
+      name: ${{ steps.meta.outputs.name }}
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.artifacts.outputs.sha }}
+      size: ${{ steps.artifacts.outputs.size }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,26 +76,6 @@ jobs:
             -PforgebuildVersionCode="${{ steps.meta.outputs.code }}" \
             -PforgebuildVersionName="${{ steps.meta.outputs.name }}"
 
-      - name: Verify APK signing and certificate fingerprint
-        run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
-          APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -1)
-          if [ -z "$APKSIGNER" ]; then
-            echo "apksigner not found"
-            exit 1
-          fi
-          "$APKSIGNER" verify --verbose "$APK"
-          EXPECTED_RAW="80DA9D1CA94AE7942D7D9CBAC2F6B97D"
-          EXPECTED_RAW="80DA9D1CA94AE7942D7D9CBAC2F6B95D85686043C9EAB5EE0478BB2AB62C03F0"
-          ACTUAL_RAW=$("$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256" | head -1 | sed "s/.*: *//" | tr -d " :" | tr "a-f" "A-F")
-          echo "Expected: $EXPECTED_RAW"
-          echo "Actual:   $ACTUAL_RAW"
-          if [ "$ACTUAL_RAW" != "$EXPECTED_RAW" ]; then
-            echo "FATAL: Certificate fingerprint mismatch!"
-            exit 1
-          fi
-          echo "SUCCESS: Certificate fingerprint matches installed app certificate exactly!"
-
       - name: Package artifacts & metadata
         id: artifacts
         run: |
@@ -128,21 +114,70 @@ jobs:
               json.dump(data, f, indent=2)
           PYEOF
 
+      - name: Static APK analysis (m2)
+        run: tools/apk_checks.sh "app/build/outputs/apk/release/app-release.apk" "${{ steps.meta.outputs.code }}"
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            forgehouse50-${{ steps.meta.outputs.tag }}.apk
+            release.json
+          if-no-files-found: error
+
+  install-test:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [33, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release-files, path: apk }
+      - name: Fetch previous public release APK (for upgrade test)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p prev
+          gh release download v40 --repo "${{ github.repository }}" --pattern '*.apk' --dir prev || echo "no v40 asset here"
+          ls -l prev apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator install tests (fresh + upgrade)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          script: bash tools/emulator_install_test.sh apk/forgehouse50-${{ needs.build.outputs.tag }}.apk prev
+
+  release:
+    needs: [build, install-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: release-files, path: out }
       - name: Create GitHub Pre-Release (Release Hold)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: "ForgeHouse 50 ${{ steps.meta.outputs.tag }} (Release Hold)"
+          tag_name: ${{ needs.build.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "ForgeHouse 50 ${{ needs.build.outputs.tag }} (Release Hold)"
           prerelease: true
           draft: false
           body: |
-            ### ForgeHouse 50 - ${{ steps.meta.outputs.tag }}
+            ### ForgeHouse 50 - ${{ needs.build.outputs.tag }}
             **RELEASE HOLD ACTIVE**: This build is held as a pre-release in `forgehouse50-android` and is NOT pushed to existing users.
-            - **Version Code**: `${{ steps.meta.outputs.code }}`
-            - **Version Name**: `${{ steps.meta.outputs.name }}`
-            - **SHA-256**: `${{ steps.artifacts.outputs.sha }}`
-            - **Size**: `${{ steps.artifacts.outputs.size }}` bytes
+            - **Version Code**: `${{ needs.build.outputs.code }}`
+            - **Version Name**: `${{ needs.build.outputs.name }}`
+            - **SHA-256**: `${{ needs.build.outputs.sha }}`
+            - **Size**: `${{ needs.build.outputs.size }}` bytes
             - **Signing Fingerprint Verified**: `80:DA:9D:1C:A9:4A:E7:94:2D:7D:9C:BA:C2:F6:B9:5D:85:68:60:43:C9:EA:B5:EE:04:78:BB:2A:B6:2C:03:F0`
           files: |
-            forgehouse50-${{ steps.meta.outputs.tag }}.apk
-            release.json
+            out/forgehouse50-${{ needs.build.outputs.tag }}.apk
+            out/release.json
