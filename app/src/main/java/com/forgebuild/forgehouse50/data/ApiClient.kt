@@ -111,11 +111,15 @@ class ApiClient(private val session: SessionStore) {
         val msg = runCatching {
             json.decodeFromString<GenericOk>(text).error
         }.getOrNull()
-        val friendlyMessage = ApiErrorMapper.mapHttpError(path, res.status.value, msg)
-        throw ApiException(res.status.value, friendlyMessage)
+        val reason = runCatching {
+            (kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject)
+                ?.get("reason")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        }.getOrNull()
+        val friendlyMessage = ApiErrorMapper.mapHttpError(path, res.status.value, msg, reason)
+        throw ApiException(res.status.value, friendlyMessage, reason, msg)
     }
 
-    class ApiException(val status: Int, message: String) : Exception(message)
+    class ApiException(val status: Int, message: String, val reason: String? = null, val serverMessage: String? = null) : Exception(message)
 
     // ── Public endpoints ──────────────────────────────────────────────────
     suspend fun config(): ConfigResponse = get("/config")
@@ -144,8 +148,11 @@ class ApiClient(private val session: SessionStore) {
             put("new_password", newPassword)
         })
 
-    suspend fun login(email: String, password: String): LoginResponse =
-        post("/auth/login", buildJsonObject { put("email", email); put("password", password) })
+    suspend fun login(email: String, password: String): LoginResponse {
+        // m3: a stale token must never ride along with a fresh sign-in attempt.
+        session.sessionToken = null
+        return post("/auth/login", buildJsonObject { put("email", email); put("password", password) })
+    }
 
     suspend fun logout(): GenericOk = post("/auth/logout", buildJsonObject {})
 
@@ -400,8 +407,10 @@ class ApiClient(private val session: SessionStore) {
         post("/admin/end_testing", buildJsonObject { put("confirm", confirm) })
 
     /** Admin: Dedicated username+password login (contract Part B). */
-    suspend fun adminLogin(username: String, password: String): AdminLoginResponse =
-        post("/admin/login", buildJsonObject { put("username", username); put("password", password) })
+    suspend fun adminLogin(username: String, password: String): AdminLoginResponse {
+        session.sessionToken = null // m3: clear any stale token before a login attempt
+        return post("/admin/login", buildJsonObject { put("username", username); put("password", password) })
+    }
 
     /** Admin: Delete single user permanently with confirm: true or name/id confirmation. */
     suspend fun adminDeleteUser(userId: String, confirm: Boolean = true): GenericOk =
@@ -547,23 +556,34 @@ class ApiClient(private val session: SessionStore) {
 }
 
 object ApiErrorMapper {
-    fun mapHttpError(path: String, status: Int, serverMessage: String?): String {
+    const val SESSION_EXPIRED = "Session expired. Please sign in again."
+    const val MEMBER_BAD_CREDENTIALS = "Invalid email or password. Please try again."
+    const val ADMIN_BAD_CREDENTIALS = "Invalid username or password. Please try again."
+    const val RATE_LIMITED = "Too many attempts. Please wait a few minutes."
+    const val NO_INTERNET = "No internet connection."
+    const val SERVER_PROBLEM = "Server problem, please try again."
+
+    private fun isLoginPath(cleanPath: String) = cleanPath == "/auth/login" || cleanPath == "/admin/login"
+
+    /**
+     * Maps by login-vs-session context and backend reason code, never by HTTP status alone:
+     * a wrong password on a login endpoint can never produce the session-expired text.
+     */
+    fun mapHttpError(path: String, status: Int, serverMessage: String?, reason: String? = null): String {
         val trimmed = serverMessage?.trim()?.takeIf { it.isNotEmpty() }
         val cleanPath = path.substringBefore('?')
-        return when (status) {
-            400 -> trimmed ?: "Invalid request details. Please check your input."
-            401 -> {
-                if (cleanPath == "/auth/login" || cleanPath == "/admin/login") {
-                    trimmed ?: "Invalid email or password."
-                } else {
-                    "Session expired. Please sign in again."
-                }
-            }
-            403 -> trimmed ?: "You do not have permission to perform this action."
-            404 -> trimmed ?: "The requested item could not be found."
-            405 -> "Could not save your note. Please try again."
-            429 -> trimmed ?: "Rate limit reached. Please wait a moment and try again."
-            in 500..599 -> "Server problem, please try again"
+        val login = isLoginPath(cleanPath)
+        return when {
+            login && status == 401 ->
+                if (cleanPath == "/admin/login") ADMIN_BAD_CREDENTIALS else MEMBER_BAD_CREDENTIALS
+            status == 429 && (login || reason == "rate_limited") && cleanPath != "/auth/forgot_password" -> RATE_LIMITED
+            status == 401 -> SESSION_EXPIRED // token_expired / token_revoked / token_missing on a session endpoint
+            status == 400 -> trimmed ?: "Invalid request details. Please check your input."
+            status == 403 -> trimmed ?: "You do not have permission to perform this action."
+            status == 404 -> trimmed ?: "The requested item could not be found."
+            status == 405 -> "Could not save your note. Please try again."
+            status == 429 -> trimmed ?: "Rate limit reached. Please wait a moment and try again."
+            status in 500..599 -> SERVER_PROBLEM
             else -> trimmed ?: "Request failed. Please try again."
         }
     }

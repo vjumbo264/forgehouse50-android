@@ -159,7 +159,7 @@ private fun friendlyNetError(e: Throwable, fallback: String): String {
             (it.message?.contains("failed to connect", true) == true) ||
             (it.message?.contains("timeout", true) == true)
     }
-    return if (net) "Couldn't connect — check your internet connection and try again."
+    return if (net) com.forgebuild.forgehouse50.data.ApiErrorMapper.NO_INTERNET
     else e.message ?: fallback
 }
 
