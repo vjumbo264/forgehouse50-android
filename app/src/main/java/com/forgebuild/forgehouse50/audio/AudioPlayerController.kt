@@ -33,6 +33,8 @@ data class AudioPlayerUiState(
     val durationMs: Long = 0L,
     val speed: Float = 1.0f,
     val error: String? = null,
+    /** Set while the chapter is loaded paused at a remembered position (m6). */
+    val resumeFromMs: Long? = null,
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
@@ -49,7 +51,20 @@ data class AudioPlayerUiState(
  */
 class AudioPlayerController(
     context: Context,
+    private val resumeStore: AudioResumeStore = AudioResumeStore(PrefsAudioPositionStorage(context)),
 ) {
+    private var activeFingerprint: String = ""
+    private var lastSavedAtMs: Long = 0L
+
+    /** Persists the current position (never at the very start or in the last seconds). */
+    private fun saveNow() {
+        val key = _uiState.value.activeChapterKey ?: return
+        val p = exoPlayer ?: return
+        val dur = p.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
+        resumeStore.save(key, p.currentPosition.coerceAtLeast(0L), dur, activeFingerprint)
+        lastSavedAtMs = System.currentTimeMillis()
+    }
+
     private val appContext = context.applicationContext
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var exoPlayer: ExoPlayer? = null
@@ -68,7 +83,13 @@ class AudioPlayerController(
                 positionMs = pos.coerceAtMost(maxOf(dur, pos)),
                 durationMs = dur,
             )
-            if (isPlaying) startPositionTicker() else stopPositionTicker()
+            if (isPlaying) {
+                _uiState.value = _uiState.value.copy(resumeFromMs = null)
+                startPositionTicker()
+            } else {
+                stopPositionTicker()
+                if (!_uiState.value.isEnded && p.playbackState != Player.STATE_ENDED) saveNow()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -78,6 +99,8 @@ class AudioPlayerController(
                 // Strictly stop at end of current chapter: NO auto-advance.
                 p.playWhenReady = false
                 stopPositionTicker()
+                // Chapter finished: forget the position so the next listen starts at 0:00.
+                _uiState.value.activeChapterKey?.let { resumeStore.clear(it) }
                 _uiState.value = _uiState.value.copy(
                     isPlaying = false,
                     isEnded = true,
@@ -128,6 +151,7 @@ class AudioPlayerController(
         book: String,
         chapter: Int,
         fallbackDurationMs: Long = 0L,
+        fingerprint: String = "",
     ) {
         mainScope.launch {
             val codeUpper = AudioLogic.normalizeVersionCode(versionCodeOrId)
@@ -151,10 +175,15 @@ class AudioPlayerController(
 
             val player = ensurePlayerOnMain()
             val speed = AudioLogic.clampPlaybackSpeed(cur.speed)
+            saveNow() // remember where the previous chapter stopped before switching
+            activeFingerprint = fingerprint
+            // The member explicitly tapped play: continue from the remembered spot (if any).
+            val resumeAt = resumeStore.restore(key, fingerprint, fallbackDurationMs)
             player.stop()
             player.clearMediaItems()
             player.repeatMode = Player.REPEAT_MODE_OFF
             player.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+            if (resumeAt != null) player.seekTo(resumeAt)
             player.setPlaybackSpeed(speed)
             _uiState.value = AudioPlayerUiState(
                 activeChapterKey = key,
@@ -163,13 +192,70 @@ class AudioPlayerController(
                 chapter = chapter,
                 isPlaying = true,
                 isEnded = false,
-                positionMs = 0L,
+                positionMs = resumeAt ?: 0L,
                 durationMs = fallbackDurationMs.coerceAtLeast(0L),
                 speed = speed,
                 error = null,
             )
             player.prepare()
             player.play()
+        }
+    }
+
+    /**
+     * Loads a chapter PAUSED at its remembered position (m6). Never plays, never touches the
+     * reading timer or scroll state. Does nothing when there is no valid saved position or when
+     * another chapter is currently playing.
+     */
+    fun preloadSavedPosition(
+        localFile: File,
+        versionCodeOrId: String,
+        book: String,
+        chapter: Int,
+        fingerprint: String,
+        fallbackDurationMs: Long = 0L,
+    ) {
+        mainScope.launch {
+            val codeUpper = AudioLogic.normalizeVersionCode(versionCodeOrId)
+            val key = AudioLogic.chapterKey(codeUpper, book, chapter)
+            val cur = _uiState.value
+            if (cur.activeChapterKey == key) return@launch
+            if (cur.isPlaying) return@launch
+            if (!localFile.exists() || localFile.length() <= 0L) return@launch
+            val resumeAt = resumeStore.restore(key, fingerprint, fallbackDurationMs) ?: return@launch
+            val player = ensurePlayerOnMain()
+            val speed = AudioLogic.clampPlaybackSpeed(cur.speed)
+            activeFingerprint = fingerprint
+            player.stop()
+            player.clearMediaItems()
+            player.repeatMode = Player.REPEAT_MODE_OFF
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+            player.seekTo(resumeAt)
+            player.setPlaybackSpeed(speed)
+            player.playWhenReady = false
+            _uiState.value = AudioPlayerUiState(
+                activeChapterKey = key,
+                versionCode = codeUpper,
+                book = book,
+                chapter = chapter,
+                isPlaying = false,
+                isEnded = false,
+                positionMs = resumeAt,
+                durationMs = fallbackDurationMs.coerceAtLeast(0L),
+                speed = speed,
+                resumeFromMs = resumeAt,
+            )
+            player.prepare() // prepared but paused
+        }
+    }
+
+    /** "Start over": back to 0:00, paused, and forget the saved position. */
+    fun startOver() {
+        mainScope.launch {
+            val key = _uiState.value.activeChapterKey ?: return@launch
+            resumeStore.clear(key)
+            exoPlayer?.seekTo(0L)
+            _uiState.value = _uiState.value.copy(positionMs = 0L, resumeFromMs = null, isEnded = false)
         }
     }
 
@@ -192,6 +278,7 @@ class AudioPlayerController(
         mainScope.launch {
             exoPlayer?.pause()
             stopPositionTicker()
+            saveNow()
             if (_uiState.value.isPlaying) {
                 _uiState.value = _uiState.value.copy(isPlaying = false)
             }
@@ -208,7 +295,9 @@ class AudioPlayerController(
             _uiState.value = _uiState.value.copy(
                 positionMs = targetMs,
                 isEnded = targetMs >= dur && !player.isPlaying,
+                resumeFromMs = null,
             )
+            if (!player.isPlaying) saveNow()
         }
     }
 
@@ -237,6 +326,7 @@ class AudioPlayerController(
     fun stopAndDismiss() {
         mainScope.launch {
             stopPositionTicker()
+            saveNow()
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
             _uiState.value = AudioPlayerUiState(speed = _uiState.value.speed)
@@ -245,6 +335,7 @@ class AudioPlayerController(
 
     fun release() {
         stopPositionTicker()
+        saveNow()
         exoPlayer?.let { p ->
             p.removeListener(listener)
             p.release()
@@ -265,6 +356,7 @@ class AudioPlayerController(
                         positionMs = if (dur > 0L) pos.coerceAtMost(dur) else pos,
                         durationMs = dur,
                     )
+                    if (System.currentTimeMillis() - lastSavedAtMs >= AudioResumePolicy.SAVE_INTERVAL_MS) saveNow()
                 }
                 delay(250L)
             }

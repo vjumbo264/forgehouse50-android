@@ -1351,6 +1351,25 @@ fun ReadScreen(
             localRow = curLocalRow,
             playerState = playerState,
         )
+        // m6: load this chapter's audio paused at the remembered position (never auto-plays).
+        LaunchedEffect(curAudioKey, curLocalRow?.sha256) {
+            val ch = curCh
+            if (ch != null && curLocalRow != null) {
+                val file = repo.audioManager.getVerifiedLocalChapterFile(
+                    translationIdOrCode = activeAudioCode, book = ch.first, chapter = ch.second,
+                )
+                if (file != null) {
+                    playerController.preloadSavedPosition(
+                        localFile = file,
+                        versionCodeOrId = activeAudioCode,
+                        book = ch.first,
+                        chapter = ch.second,
+                        fingerprint = curLocalRow.sha256,
+                        fallbackDurationMs = curLocalRow.durationMs,
+                    )
+                }
+            }
+        }
         if (floatingAudioState.mode != FloatingAudioMode.HIDDEN) {
             FloatingAudioControl(
                 state = floatingAudioState,
@@ -1382,6 +1401,7 @@ fun ReadScreen(
                                             book = ch.first,
                                             chapter = ch.second,
                                             fallbackDurationMs = dur,
+                                            fingerprint = curLocalRow?.sha256 ?: file.length().toString(),
                                         )
                                     }
                                 }
@@ -1413,6 +1433,7 @@ fun ReadScreen(
                                     book = ch.first,
                                     chapter = ch.second,
                                     fallbackDurationMs = dur,
+                                    fingerprint = curLocalRow?.sha256 ?: file.length().toString(),
                                 )
                             }
                         }
@@ -1437,6 +1458,7 @@ fun ReadScreen(
                 onSeekFraction = { playerController.seekToFraction(it) },
                 onCycleSpeed = { playerController.cycleSpeed() },
                 onClosePlayer = { playerController.stopAndDismiss() },
+                onStartOver = { playerController.startOver() },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = bottomDockHeightDp + 14.dp),
@@ -1621,6 +1643,7 @@ private fun FloatingAudioControl(
     onSeekFraction: (Float) -> Unit,
     onCycleSpeed: () -> Unit,
     onClosePlayer: () -> Unit,
+    onStartOver: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1690,6 +1713,20 @@ private fun FloatingAudioControl(
                             valueRange = 0f..1f,
                             modifier = Modifier.fillMaxWidth().height(26.dp),
                         )
+                        if (playerState.resumeFromMs != null && !playerState.isPlaying) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = com.forgebuild.forgehouse50.audio.AudioResumePolicy.resumeLabel(playerState.resumeFromMs),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = onStartOver) { Text("Start over") }
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
