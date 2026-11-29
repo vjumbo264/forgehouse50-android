@@ -497,8 +497,11 @@ private fun ReaderAudioCard(
                     // Official Slider supplies the draggable thumb; its own track is hidden behind the wavy indicator.
                     Slider(
                         value = playerState.progressFraction, onValueChange = onSeekFraction, valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent),
-                        track = {}, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek audio" },
+                        colors = SliderDefaults.colors(
+                            activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                            activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek audio" },
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
