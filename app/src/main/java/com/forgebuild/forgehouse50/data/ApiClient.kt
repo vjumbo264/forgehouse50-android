@@ -571,9 +571,11 @@ object ApiErrorMapper {
      * a wrong password on a login endpoint can never produce the session-expired text.
      */
     fun mapHttpError(path: String, status: Int, serverMessage: String?, reason: String? = null): String {
-        val trimmed = serverMessage?.trim()?.takeIf { it.isNotEmpty() }
         val cleanPath = path.substringBefore('?')
         val login = isLoginPath(cleanPath)
+        // On login endpoints a "session expired" text from the server is never valid (nobody has a session yet).
+        val trimmed = serverMessage?.trim()?.takeIf { it.isNotEmpty() }
+            ?.takeUnless { login && it.contains("session expired", ignoreCase = true) }
         return when {
             login && status == 401 ->
                 if (cleanPath == "/admin/login") ADMIN_BAD_CREDENTIALS else MEMBER_BAD_CREDENTIALS
