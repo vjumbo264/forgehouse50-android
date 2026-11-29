@@ -1,0 +1,20 @@
+name: Reader UI CI
+on:
+  push:
+    branches: [reader-ui-nov29]
+    paths-ignore: ['docs/**', 'BUILD_STATE.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee /tmp/ut.log | tail -60
+      - name: Compile debug
+        run: ./gradlew :app:assembleDebug --no-daemon 2>&1 | tail -60

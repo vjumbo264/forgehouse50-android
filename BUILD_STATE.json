@@ -562,5 +562,71 @@
     ],
     "last_updated": "2026-11-29T21:00:00+00:00",
     "last_session_note": "v47 held pre-release built from 5293a3c (universal only). Remaining: merge branch to main, verify m1/m3/m4/m5 on release, final report."
+  },
+  "reader_ui_nov29": {
+    "goal": "Reader redesign: immersive layout, M3 Expressive wavy progress, movable audio player",
+    "status": "in_progress",
+    "current_phase": "u0",
+    "branch": "reader-ui-nov29 (based on fix-round-nov29)",
+    "queue": [
+      {
+        "id": "u0",
+        "title": "Orientation + guard tests",
+        "status": "in_progress",
+        "notes": ""
+      },
+      {
+        "id": "u1",
+        "title": "Smooth wavy progress",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u2",
+        "title": "Immersive layout + Reader sheet",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u3",
+        "title": "Bottom bar",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u4",
+        "title": "Movable audio player",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u5",
+        "title": "Typography",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u6",
+        "title": "Transitions/performance",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "u7",
+        "title": "Screenshots, build, held release",
+        "status": "pending",
+        "notes": ""
+      }
+    ],
+    "decisions": [
+      "Base branch: fix-round-nov29 (holds m4/m5/m6 fixes; main is behind). CI for the branch: reader-ui-ci.yml.",
+      "material3 1.5.0-alpha28 already contains official LinearWavyProgressIndicator; no dependency upgrade needed."
+    ],
+    "known_issues": [
+      "fix_round_nov29 m1/m3/m4/m5/m7 still marked in_progress in state file; Reader code for m4/m5/m6 is on the branch."
+    ],
+    "next_steps": [],
+    "last_updated": "2026-11-29T21:46:35.478876Z",
+    "last_session_note": "u0 map, guard tests, CI added."
   }
 }
