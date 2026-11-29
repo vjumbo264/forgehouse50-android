@@ -51,6 +51,11 @@ android {
                 storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
                 keyAlias = System.getenv("KEY_ALIAS") ?: "forgebuild"
                 keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+                // m2: sign with v1+v2+v3 (same certificate). v46 was v2-only; the widest
+                // scheme coverage removes one candidate for "App not installed".
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

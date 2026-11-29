@@ -1,5 +1,16 @@
 [
   {
+    "version": "v47",
+    "date": "2026-11-29",
+    "items": [
+      "Points fix: finishing a day's reading and passing the quiz now always credits both, and missing reading points are repaired",
+      "Easier install help: if an update cannot install, the app now tells you why and lets you copy the details",
+      "Correct sign-in messages: a wrong email or password no longer says your session expired",
+      "Reader progress bar now reaches 100% at the end of the chapter",
+      "Pick up where you left off: reading and audio resume from your last position"
+    ]
+  },
+  {
     "version": "v44",
     "date": "2026-11-13",
     "items": [
