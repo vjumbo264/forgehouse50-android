@@ -76,4 +76,14 @@ class ReaderChromeLogicTest {
         assertEquals("land", BubbleLogic.orientationKey(2400, 1080))
         assertEquals("1.25x", BubbleLogic.speedLabel(1.25f)); assertEquals("1x", BubbleLogic.speedLabel(1f))
     }
+    @Test fun helperNamesOnlyOneMissingPart() {
+        assertEquals("Read 4:43 more", ReaderBottomBarLogic.shortHelper(17, false))
+        assertEquals("Read 4:43 more", ReaderBottomBarLogic.shortHelper(17, true))
+        assertEquals("Scroll to the end", ReaderBottomBarLogic.shortHelper(300, false))
+        assertEquals("", ReaderBottomBarLogic.shortHelper(300, true))
+    }
+    @Test fun downloadLabelUsesSizeWhenKnown() {
+        assertEquals("Download audio (3.2 MB)", ReaderBottomBarLogic.downloadLabel("Tap to download (3.2 MB)"))
+        assertEquals("Download audio", ReaderBottomBarLogic.downloadLabel("Tap to download audio"))
+    }
 }

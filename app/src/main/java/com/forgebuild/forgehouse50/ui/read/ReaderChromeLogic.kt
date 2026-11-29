@@ -72,6 +72,22 @@ object ReaderBottomBarLogic {
         return if (left == 0) "Time done" else String.format("%d:%02d left", left / 60, left % 60)
     }
 
+    /** Short helper naming ONLY the missing part (never both). Empty when nothing is missing. */
+    fun shortHelper(seconds: Int, hasReachedEnd: Boolean): String {
+        val left = (GOAL_SECONDS - seconds).coerceAtLeast(0)
+        return when {
+            left > 0 -> String.format("Read %d:%02d more", left / 60, left % 60)
+            !hasReachedEnd -> "Scroll to the end"
+            else -> ""
+        }
+    }
+
+    /** "Download audio (3.2 MB)" from the resolver subtitle "Tap to download (3.2 MB)". */
+    fun downloadLabel(subtitle: String): String {
+        val hint = Regex("\\(([^)]+)\\)").find(subtitle)?.groupValues?.get(1)
+        return if (hint.isNullOrBlank()) "Download audio" else "Download audio ($hint)"
+    }
+
     /** The bar must stay visible while the Mark complete button is enabled. */
     fun pinsBars(mode: BottomBarMode): Boolean = mode == BottomBarMode.READY
 }
