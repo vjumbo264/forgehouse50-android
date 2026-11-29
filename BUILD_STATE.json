@@ -497,19 +497,19 @@
   "fix_round_nov29": {
     "goal": "Fix points bug, install failure, login messages, reader progress, resume scroll and audio",
     "status": "in_progress",
-    "current_phase": "m0",
+    "current_phase": "m2",
     "queue": [
       {
         "id": "m0",
         "title": "Reconcile with earlier rounds",
-        "status": "pending",
-        "notes": ""
+        "status": "done",
+        "notes": "Status: Nov13 round done (v44 held), Nov18 login emergency done (v45 held). Latest versionCode 45; next must be >45. Parallel builder work lives on branch fix-round-nov29."
       },
       {
         "id": "m1",
         "title": "Reading-completion points not credited (BUG, critical) + audited repair",
-        "status": "pending",
-        "notes": ""
+        "status": "in_progress",
+        "notes": "Backend fix deployed (backend 35ffba4, CI green): reading award healed on complete retry and on quiz submit; immutable ledger, total=SUM(points); idempotent points_repair. Client fix c5ab8f6 on branch. Live dry-run (workflow points-repair, mode dry) and read-only diag found 0 members/days missing reading points (19 members scanned), so nothing to credit right now; reports in forgehouse50 docs/POINTS_REPAIR.md and POINTS_DIAG.md. Suspected root cause: completion rejected/queued client-side so server never recorded it, plus no heal path. Still to do: confirm victim with Victor if member still short; apply mode is ready."
       },
       {
         "id": "m2",
@@ -520,20 +520,20 @@
       {
         "id": "m3",
         "title": "Wrong credentials shows Session expired (BUG)",
-        "status": "pending",
-        "notes": ""
+        "status": "in_progress",
+        "notes": "Backend reason codes deployed (0bdd9f9). Client mapper fixed: login paths never surface a session-expired server text; unit test now green on branch (CI 46295294159)."
       },
       {
         "id": "m4",
         "title": "Chapter progress bar reaches 100% (BUG)",
-        "status": "pending",
-        "notes": ""
+        "status": "in_progress",
+        "notes": "On branch, CI green; needs release build verification."
       },
       {
         "id": "m5",
         "title": "Restore reader scroll position",
-        "status": "pending",
-        "notes": ""
+        "status": "in_progress",
+        "notes": "On branch, compile fix (scrollBy import) + CI green."
       },
       {
         "id": "m6",
@@ -550,14 +550,16 @@
     ],
     "decisions": [
       "m0: commit 5103eb1 (reason-aware login error mapping, tagged m3) already exists on master from Nov 18 work; m3 must build on it and verify both screens + backend reason codes",
-      "Nov 29 session started from a chat host with no Cloudflare API reachability; backend deploy and live D1 repair must be run from a builder that can reach api.cloudflare.com (or via GitHub Actions)"
+      "Nov 29 session started from a chat host with no Cloudflare API reachability; backend deploy and live D1 repair must be run from a builder that can reach api.cloudflare.com (or via GitHub Actions)",
+      "Cloudflare/D1 work is done through GitHub Actions workflows (points-repair.yml) using repo secrets; CI errors surfaced as annotations because raw logs are not downloadable from the chat host."
     ],
     "known_issues": [],
     "next_steps": [
-      "m0: write status table, choose versionCode above 45",
-      "m1: locate points award code in Worker and client, reproduce, fix, dry-run repair report"
+      "m2 install diagnostics + PackageInstaller reporting + emulator install CI",
+      "m6 audio resume",
+      "m7 merge branch, build signed held release (versionCode >45)"
     ],
-    "last_updated": "2026-11-29T18:18:40.983395Z",
-    "last_session_note": "Session started; section created; no code changed yet."
+    "last_updated": "2026-11-29T18:32:49.419501+00:00",
+    "last_session_note": "Branch fix-round-nov29 unit tests green. Backend m1/m3 deployed. m2, m6, m7 not started."
   }
 }
