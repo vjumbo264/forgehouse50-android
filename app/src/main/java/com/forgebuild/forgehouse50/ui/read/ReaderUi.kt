@@ -12,6 +12,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -523,12 +525,12 @@ private fun ReaderAudioCard(
                         .onSizeChanged { seekWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                         .semantics { contentDescription = "Seek audio" }
                         .pointerInput(Unit) {
-                            androidx.compose.foundation.gestures.detectTapGestures { o ->
+                            detectTapGestures { o ->
                                 onSeekFraction((o.x / seekWidthPx).coerceIn(0f, 1f))
                             }
                         }
                         .pointerInput(Unit) {
-                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                            detectHorizontalDragGestures(
                                 onDragStart = { o -> seeking = true; onSeekFraction((o.x / seekWidthPx).coerceIn(0f, 1f)) },
                                 onDragEnd = { seeking = false },
                                 onDragCancel = { seeking = false },
