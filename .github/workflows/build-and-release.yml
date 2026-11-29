@@ -129,20 +129,12 @@ jobs:
           grep -iE "RED FLAG|Verified using|^package:|sdkVersion|minSdk=|native-code|ABIs|No native|zipalign|testOnly|STATIC" /tmp/checks.log | head -25 | while read -r l; do echo "::notice::${l:0:300}"; done
           exit $rc
 
-      - name: Per-ABI APKs (m2)
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: tools/make_abi_apks.sh "forgehouse50-${{ steps.meta.outputs.tag }}.apk" "${{ steps.meta.outputs.tag }}"
-
       - name: Upload build outputs
         uses: actions/upload-artifact@v4
         with:
           name: release-files
           path: |
             forgehouse50-${{ steps.meta.outputs.tag }}.apk
-            forgehouse50-${{ steps.meta.outputs.tag }}-*.apk
             release.json
           if-no-files-found: error
 
@@ -200,5 +192,4 @@ jobs:
             - **Signing Fingerprint Verified**: `80:DA:9D:1C:A9:4A:E7:94:2D:7D:9C:BA:C2:F6:B9:5D:85:68:60:43:C9:EA:B5:EE:04:78:BB:2A:B6:2C:03:F0`
           files: |
             out/forgehouse50-${{ needs.build.outputs.tag }}.apk
-            out/forgehouse50-${{ needs.build.outputs.tag }}-*.apk
             out/release.json

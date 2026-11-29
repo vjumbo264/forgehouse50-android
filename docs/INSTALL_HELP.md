@@ -12,5 +12,8 @@
 1. Download the APK again directly from the link (WhatsApp copies can be cut short). Do not rename the file.
 2. "Newer version already installed": nothing to do, the app is up to date.
 3. "Signature conflict / conflicts with an existing package": an older copy signed with a different key is installed (or in another user, work profile, Dual Apps/Second Space). Uninstall ForgeHouse 50 everywhere (Settings > Apps, also in the other space), then install again. Progress is saved on the account, not the phone.
-4. "Incompatible": send the copied details (device, Android, ABI) to Victor. Per-ABI files exist: `forgehouse50-vNN-arm64-v8a.apk`, `-armeabi-v7a.apk`, `-x86_64.apk`. Most phones use arm64-v8a; older/cheap 32-bit userspace phones use armeabi-v7a.
+4. "Incompatible": send the copied details (device, Android, ABI) to Victor. There is a single universal APK that works on all phone types.
 5. "Storage" or "Blocked": free space, and allow installs from the app that opened the file.
+
+## Confirmed cause (Nov 29, InstallerX screenshot on v44 -> v46)
+Error: `INSTALL_PARSE_FAILED_NO_CERTIFICATES ... APK Signature Scheme v2: SHA-256 digest of contents did not verify`. The v46 file on GitHub is intact (size and SHA-256 match release.json), so the copy on the phone was damaged in transfer. Re-download directly from the GitHub release page and compare the size (v47: 10,805,785 bytes). The app now also verifies the SHA-256 of an update before installing.

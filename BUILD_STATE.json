@@ -514,8 +514,8 @@
       {
         "id": "m2",
         "title": "APK 'App not installed' on Android 13+ (BUG, critical)",
-        "status": "pending",
-        "notes": ""
+        "status": "done",
+        "notes": "v46 static: targetSdk37 minSdk26 all ABIs, v2-only sig, cert OK. Victor InstallerX screenshot: NO_CERTIFICATES / v2 digest did not verify => file damaged in transfer (GitHub asset sha/size verified intact). v47: v1+v2+v3 signing, universal APK only (Victor does not want per-ABI), emulator install CI green API33-35, PackageInstaller reasons + backend report, docs/INSTALL_HELP.md."
       },
       {
         "id": "m3",
@@ -538,8 +538,8 @@
       {
         "id": "m6",
         "title": "Restore audio position",
-        "status": "pending",
-        "notes": ""
+        "status": "done",
+        "notes": "cb58f64 audio resume; CI green."
       },
       {
         "id": "m7",
@@ -551,7 +551,8 @@
     "decisions": [
       "m0: commit 5103eb1 (reason-aware login error mapping, tagged m3) already exists on master from Nov 18 work; m3 must build on it and verify both screens + backend reason codes",
       "Nov 29 session started from a chat host with no Cloudflare API reachability; backend deploy and live D1 repair must be run from a builder that can reach api.cloudflare.com (or via GitHub Actions)",
-      "Cloudflare/D1 work is done through GitHub Actions workflows (points-repair.yml) using repo secrets; CI errors surfaced as annotations because raw logs are not downloadable from the chat host."
+      "Cloudflare/D1 work is done through GitHub Actions workflows (points-repair.yml) using repo secrets; CI errors surfaced as annotations because raw logs are not downloadable from the chat host.",
+      "Victor: universal APK only; per-ABI assets removed from v47 and workflow."
     ],
     "known_issues": [],
     "next_steps": [
@@ -559,7 +560,7 @@
       "m6 audio resume",
       "m7 merge branch, build signed held release (versionCode >45)"
     ],
-    "last_updated": "2026-11-29T18:32:49.419501+00:00",
-    "last_session_note": "Branch fix-round-nov29 unit tests green. Backend m1/m3 deployed. m2, m6, m7 not started."
+    "last_updated": "2026-11-29T21:00:00+00:00",
+    "last_session_note": "v47 held pre-release built from 5293a3c (universal only). Remaining: merge branch to main, verify m1/m3/m4/m5 on release, final report."
   }
 }
