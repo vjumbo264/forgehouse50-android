@@ -363,9 +363,24 @@ fun ReadScreen(
     val currentChapterProgress by remember(currentChapterInfo, listState) {
         derivedStateOf {
             val bounds = currentChapterInfo ?: return@derivedStateOf 0f
-            if (bounds.itemCount <= 1) return@derivedStateOf 0f
-            val offset = (listState.firstVisibleItemIndex - bounds.startIndex).coerceIn(0, bounds.itemCount - 1)
-            offset.toFloat() / (bounds.itemCount - 1).toFloat()
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            val first = visible.firstOrNull() ?: return@derivedStateOf 0f
+            val last = visible.last()
+            ReaderProgress.chapterFraction(
+                startIndex = bounds.startIndex,
+                itemCount = bounds.itemCount,
+                firstVisibleIndex = first.index,
+                firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
+                firstVisibleSizePx = first.size,
+                lastVisibleIndex = last.index,
+                lastVisibleBottomPx = last.offset + last.size,
+                viewportEndPx = info.viewportEndOffset,
+                viewportPx = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1),
+                avgItemPx = visible.map { it.size }.average().toFloat(),
+                canScrollForward = listState.canScrollForward,
+                isLastChapter = bounds.chapterIdx == chapterBoundsList.lastIndex,
+            )
         }
     }
 
