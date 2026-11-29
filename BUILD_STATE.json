@@ -566,14 +566,14 @@
   "reader_ui_nov29": {
     "goal": "Reader redesign: immersive layout, M3 Expressive wavy progress, movable audio player",
     "status": "in_progress",
-    "current_phase": "u0",
+    "current_phase": "u1",
     "branch": "reader-ui-nov29 (based on fix-round-nov29)",
     "queue": [
       {
         "id": "u0",
         "title": "Orientation + guard tests",
-        "status": "in_progress",
-        "notes": ""
+        "status": "done",
+        "notes": "docs/READER_UI_MAP.md written; ReaderGateGuardTest (4 tests) green in Actions run 46314031225 on the old UI. latest versionCode on main/version.json = 8 (CI assigns monotonic code)."
       },
       {
         "id": "u1",
@@ -626,7 +626,7 @@
       "fix_round_nov29 m1/m3/m4/m5/m7 still marked in_progress in state file; Reader code for m4/m5/m6 is on the branch."
     ],
     "next_steps": [],
-    "last_updated": "2026-11-29T21:46:35.478876Z",
+    "last_updated": "2026-11-29T22:10:04.009859Z",
     "last_session_note": "u0 map, guard tests, CI added."
   }
 }
