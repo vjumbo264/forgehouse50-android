@@ -12,6 +12,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -505,33 +506,51 @@ private fun ReaderAudioCard(
                 if (state.hasActivePlayer) IconButton(onClick = onClosePlayer) { Icon(Icons.Filled.Close, "Stop and close audio") }
             }
             if (state.hasActivePlayer) {
-                val seekSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val seeking by seekSource.collectIsDraggedAsState()
+                var seeking by remember { mutableStateOf(false) }
+                var seekWidthPx by remember { mutableStateOf(1f) }
                 val seekAmp by animateFloatAsState(
                     targetValue = if (playerState.isPlaying && !seeking) 1f else 0f,
                     animationSpec = tween(150), label = "seekWaveAmp",
                 )
-                // The wavy track is drawn in the Slider's own track slot, so it is positioned by the
-                // Slider itself: it stops a fixed gap before the playhead and can never poke past it.
-                Slider(
-                    value = playerState.progressFraction, onValueChange = onSeekFraction, valueRange = 0f..1f,
-                    interactionSource = seekSource,
-                    thumb = { SliderDefaults.Thumb(interactionSource = seekSource) },
-                    track = { sliderState ->
-                        val frac = if (sliderState.valueRange.endInclusive > sliderState.valueRange.start)
-                            ((sliderState.value - sliderState.valueRange.start) /
-                                (sliderState.valueRange.endInclusive - sliderState.valueRange.start)).coerceIn(0f, 1f) else 0f
-                        LinearWavyProgressIndicator(
-                            progress = { frac },
-                            modifier = Modifier.fillMaxWidth().height(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            gapSize = 10.dp,
-                            amplitude = { seekAmp },
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek audio" },
-                )
+                val seekFrac = playerState.progressFraction.coerceIn(0f, 1f)
+                val thumbW = 4.dp
+                val thumbWpx = with(androidx.compose.ui.platform.LocalDensity.current) { thumbW.toPx() }
+                // One component owns both the wave and the playhead, so they can never disagree:
+                // the wave stops a fixed 10 dp gap around the playhead and cannot poke past it.
+                Box(
+                    Modifier.fillMaxWidth().height(48.dp)
+                        .onSizeChanged { seekWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                        .semantics { contentDescription = "Seek audio" }
+                        .pointerInput(Unit) {
+                            androidx.compose.foundation.gestures.detectTapGestures { o ->
+                                onSeekFraction((o.x / seekWidthPx).coerceIn(0f, 1f))
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                                onDragStart = { o -> seeking = true; onSeekFraction((o.x / seekWidthPx).coerceIn(0f, 1f)) },
+                                onDragEnd = { seeking = false },
+                                onDragCancel = { seeking = false },
+                            ) { change, _ -> onSeekFraction((change.position.x / seekWidthPx).coerceIn(0f, 1f)) }
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    LinearWavyProgressIndicator(
+                        progress = { seekFrac },
+                        modifier = Modifier.fillMaxWidth().height(12.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        gapSize = 10.dp,
+                        amplitude = { seekAmp },
+                    )
+                    Box(
+                        Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset((seekFrac * seekWidthPx - thumbWpx / 2f).toInt(), 0) }
+                            .size(width = thumbW, height = if (seeking) 40.dp else 32.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(AudioLogic.formatDurationMs(playerState.positionMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(AudioLogic.formatDurationMs(playerState.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
