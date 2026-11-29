@@ -453,7 +453,7 @@
         "id": "e0",
         "title": "Reproduce and find the failing call",
         "status": "done",
-        "notes": "Root causes identified: (1) Missing rolling 30-day session renewal in forgehouse50 functions/lib/auth.mjs getUser(): SESSION_TTL_MS is 30 days rolling, and Nov 13 commit c40c558 throttled last_seen_at updates to >=15 min, but neither old nor new code ever extended expires_at. All 19 verified members signed up Oct 12-17, so 13/19 member sessions hit their hard creation-date expires_at wall Nov 11-16 (Oct 17 cohort expired Nov 16, ~2 days before Nov 18 report). Admin sessions (admin_sessions) are intentionally fixed 12h with fresh username/password login on a separate button, so admin sign-in continued working. (2) Misleading 401 -> 'Session expired. Please sign in again.' on Login in Android ApiClient.kt (v40 and HEAD): decode() unconditionally mapped ALL 401 responses—including POST /api/auth/login returning 401 'Invalid email or password'—to 'Session expired. Please sign in again.', making members re-entering an outdated/forgotten password think sign-in was broken. Confirmed Nov 14 members who tapped 'Forgot password?' (2) or signed in cleanly (1) worked normally. Live metrics: D1 reads <=565,894/day (5M limit), writes <=14,514/day (100k limit), Pages Functions <=2,944/day (100k limit) with 0 runtime errors. Zero backend deployments occurred Nov 14-17; last deploy was c3a0518 (2026-11-13T13:37Z)."
+        "notes": "Root causes identified: (1) Missing rolling 30-day session renewal in forgehouse50 functions/lib/auth.mjs getUser(): SESSION_TTL_MS is 30 days rolling, and Nov 13 commit c40c558 throttled last_seen_at updates to >=15 min, but neither old nor new code ever extended expires_at. All 19 verified members signed up Oct 12-17, so 13/19 member sessions hit their hard creation-date expires_at wall Nov 11-16 (Oct 17 cohort expired Nov 16, ~2 days before Nov 18 report). Admin sessions (admin_sessions) are intentionally fixed 12h with fresh username/password login on a separate button, so admin sign-in continued working. (2) Misleading 401 -> 'Session expired. Please sign in again.' on Login in Android ApiClient.kt (v40 and HEAD): decode() unconditionally mapped ALL 401 responses\u2014including POST /api/auth/login returning 401 'Invalid email or password'\u2014to 'Session expired. Please sign in again.', making members re-entering an outdated/forgotten password think sign-in was broken. Confirmed Nov 14 members who tapped 'Forgot password?' (2) or signed in cleanly (1) worked normally. Live metrics: D1 reads <=565,894/day (5M limit), writes <=14,514/day (100k limit), Pages Functions <=2,944/day (100k limit) with 0 runtime errors. Zero backend deployments occurred Nov 14-17; last deploy was c3a0518 (2026-11-13T13:37Z)."
       },
       {
         "id": "e1",
@@ -493,5 +493,73 @@
     ],
     "last_updated": "2026-11-18T07:26:50Z",
     "last_session_note": "Nov 18 member login emergency resolved (e0-e5 done). Backend a4b9517 (CI 44258111347 green) deployed and verified live; Android e1268bd (CI 44258182712 green) held as pre-release v45; v40 remains the only public release."
+  },
+  "fix_round_nov29": {
+    "goal": "Fix points bug, install failure, login messages, reader progress, resume scroll and audio",
+    "status": "in_progress",
+    "current_phase": "m2",
+    "queue": [
+      {
+        "id": "m0",
+        "title": "Reconcile with earlier rounds",
+        "status": "done",
+        "notes": "Status: Nov13 round done (v44 held), Nov18 login emergency done (v45 held). Latest versionCode 45; next must be >45. Parallel builder work lives on branch fix-round-nov29."
+      },
+      {
+        "id": "m1",
+        "title": "Reading-completion points not credited (BUG, critical) + audited repair",
+        "status": "in_progress",
+        "notes": "Backend fix deployed (backend 35ffba4, CI green): reading award healed on complete retry and on quiz submit; immutable ledger, total=SUM(points); idempotent points_repair. Client fix c5ab8f6 on branch. Live dry-run (workflow points-repair, mode dry) and read-only diag found 0 members/days missing reading points (19 members scanned), so nothing to credit right now; reports in forgehouse50 docs/POINTS_REPAIR.md and POINTS_DIAG.md. Suspected root cause: completion rejected/queued client-side so server never recorded it, plus no heal path. Still to do: confirm victim with Victor if member still short; apply mode is ready."
+      },
+      {
+        "id": "m2",
+        "title": "APK 'App not installed' on Android 13+ (BUG, critical)",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "m3",
+        "title": "Wrong credentials shows Session expired (BUG)",
+        "status": "in_progress",
+        "notes": "Backend reason codes deployed (0bdd9f9). Client mapper fixed: login paths never surface a session-expired server text; unit test now green on branch (CI 46295294159)."
+      },
+      {
+        "id": "m4",
+        "title": "Chapter progress bar reaches 100% (BUG)",
+        "status": "in_progress",
+        "notes": "On branch, CI green; needs release build verification."
+      },
+      {
+        "id": "m5",
+        "title": "Restore reader scroll position",
+        "status": "in_progress",
+        "notes": "On branch, compile fix (scrollBy import) + CI green."
+      },
+      {
+        "id": "m6",
+        "title": "Restore audio position",
+        "status": "pending",
+        "notes": ""
+      },
+      {
+        "id": "m7",
+        "title": "Final build, held release, report",
+        "status": "pending",
+        "notes": ""
+      }
+    ],
+    "decisions": [
+      "m0: commit 5103eb1 (reason-aware login error mapping, tagged m3) already exists on master from Nov 18 work; m3 must build on it and verify both screens + backend reason codes",
+      "Nov 29 session started from a chat host with no Cloudflare API reachability; backend deploy and live D1 repair must be run from a builder that can reach api.cloudflare.com (or via GitHub Actions)",
+      "Cloudflare/D1 work is done through GitHub Actions workflows (points-repair.yml) using repo secrets; CI errors surfaced as annotations because raw logs are not downloadable from the chat host."
+    ],
+    "known_issues": [],
+    "next_steps": [
+      "m2 install diagnostics + PackageInstaller reporting + emulator install CI",
+      "m6 audio resume",
+      "m7 merge branch, build signed held release (versionCode >45)"
+    ],
+    "last_updated": "2026-11-29T18:32:49.419501+00:00",
+    "last_session_note": "Branch fix-round-nov29 unit tests green. Backend m1/m3 deployed. m2, m6, m7 not started."
   }
 }
