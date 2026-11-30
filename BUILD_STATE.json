@@ -631,8 +631,8 @@
   },
   "fix_round_nov30": {
     "goal": "Restore the 60s inactivity pause (overlay + audio pause) and make Mark complete unlock reliably after 5 min + real scroll to the end.",
-    "status": "in_progress",
-    "current_phase": "n3",
+    "status": "complete",
+    "current_phase": "done",
     "branch": "fix-round-nov30",
     "queue": [
       {
@@ -656,8 +656,8 @@
       {
         "id": "n3",
         "title": "Final build, held release and report",
-        "status": "in_progress",
-        "notes": ""
+        "status": "done",
+        "notes": "Merged to main at 206083f; workflow Build & Release Signed APK succeeded (includes apksigner cert check + install tests); tag v52 published as PRE-RELEASE (hold). Not set to everyone; bridge not run."
       }
     ],
     "decisions": [
@@ -666,8 +666,10 @@
     "known_issues": [
       "Not verified on a real device or emulator (none available); behaviour verified by unit/Compose tests and code analysis only. Compose test for a real LazyColumn end scroll was not added (pure gate logic tested instead)."
     ],
-    "next_steps": [],
-    "last_updated": "2026-11-30T10:20:50.394584+00:00",
-    "last_session_note": "Started; working on branch fix-round-nov30 so pushes do not publish until final merge."
+    "next_steps": [
+      "Victor: install v52 from GitHub Releases, test on phone; release to admins in dashboard; then to everyone with the bridge toggle only if needed."
+    ],
+    "last_updated": "2026-11-30T10:34:20.108245+00:00",
+    "last_session_note": "All items done. v52 held pre-release. Device behaviour unverified (no emulator)."
   }
 }
