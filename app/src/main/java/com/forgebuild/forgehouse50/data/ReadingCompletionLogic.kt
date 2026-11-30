@@ -53,15 +53,9 @@ object ReadingCompletionLogic {
         // ever count as reaching the end; restoring a saved end position never does.
         userGestureSeen: Boolean = true,
         restoring: Boolean = false,
-        // Nov 30: the end only counts when EVERY chapter of the day has loaded (unloaded chapters are
-        // tiny placeholders, which used to put the end marker on screen early) and the list is
-        // genuinely at its bottom.
-        allChaptersLoaded: Boolean = true,
-        atBottom: Boolean = true,
     ): Boolean {
         if (alreadyReached) return true
         if (restoring || !userGestureSeen) return false
-        if (!allChaptersLoaded || !atBottom) return false
         return dayLoaded && isSentinelVisible && isScrollInProgress
     }
 }
