@@ -632,7 +632,7 @@
   "fix_round_nov30": {
     "goal": "Restore the 60s inactivity pause (overlay + audio pause) and make Mark complete unlock reliably after 5 min + real scroll to the end.",
     "status": "in_progress",
-    "current_phase": "n1",
+    "current_phase": "n3",
     "branch": "fix-round-nov30",
     "queue": [
       {
@@ -644,28 +644,30 @@
       {
         "id": "n1",
         "title": "Inactivity pause is gone (FH-007)",
-        "status": "in_progress",
-        "notes": ""
+        "status": "done",
+        "notes": "Root cause: the 60 s rule lived only inside ReadingTimer (accrual silently stopped) and was surfaced as a small status line; the redesign dropped the full-screen pause, audio was never paused, the touch observer lived only on the LazyColumn (bars, sheet, bubble not counted) and the timer was not paused on background. Fix: ReaderIdleController (data/ReaderIdle.kt, constant ReaderIdle.IDLE_TIMEOUT_MS=60000) + ReaderIdleOverlay.kt wired at the ReadScreen root. Verified: ReaderIdleTest (fake clock), ReaderIdleOverlayTest (tap does not reach button underneath, light/dark screenshots), CI green on c7dc8f0."
       },
       {
         "id": "n2",
         "title": "Mark complete stays grey (FH-008)",
-        "status": "pending",
-        "notes": ""
+        "status": "done",
+        "notes": "Root cause (from code analysis, not reproduced on a device): the end flag was only evaluated on a scroll-event edge and required isScrollInProgress==true at the very instant the end sentinel was visible plus a drag flag; stopping at the end between events, or the list growing after the member stopped (lazy chapters), left it false until an incidental later scroll flipped it. Persisted value was never re-checked. Fix: end is evaluated from the current layout via snapshotFlow on every layout/scroll/load change (sentinel of the WHOLE day visible, all chapters loaded, user-driven gesture, not restoring), latched and persisted per member+day; gate stays canComplete = seconds>=300 && latch. Bottom padding already reserves the floating bar height. Verified by ReaderEndGateTest + updated gate tests, CI green."
       },
       {
         "id": "n3",
         "title": "Final build, held release and report",
-        "status": "pending",
+        "status": "in_progress",
         "notes": ""
       }
     ],
     "decisions": [
       "n0: BEFORE: ReadingTimer (data/ReadingTimerEngine.kt) kept a 60s idle rule but UI only showed a small status line; touch observer lived only on the LazyColumn; no overlay, no audio pause, no background pause of the timer (only on dispose). Gate: hasReachedEnd latched inside a LaunchedEffect keyed on scroll offset/isScrollInProgress and required isScrollInProgress==true at the exact instant the sentinel was visible plus a DragInteraction gesture flag; canComplete = canMarkComplete(timerTick, hasReachedEnd). Persisted per member+day via PrefsReaderPositionStorage end_reached_<uid>_<day>."
     ],
-    "known_issues": [],
+    "known_issues": [
+      "Not verified on a real device or emulator (none available); behaviour verified by unit/Compose tests and code analysis only. Compose test for a real LazyColumn end scroll was not added (pure gate logic tested instead)."
+    ],
     "next_steps": [],
-    "last_updated": "2026-11-30T10:17:47.406353+00:00",
+    "last_updated": "2026-11-30T10:20:50.394584+00:00",
     "last_session_note": "Started; working on branch fix-round-nov30 so pushes do not publish until final merge."
   }
 }

@@ -20,3 +20,7 @@ Branch: `reader-ui-nov29`, based on `fix-round-nov29` (m4 progress, m5 scroll re
 
 ## New structure (this round)
 `ReadScreen` keeps all state/logic; UI split into `ReaderChrome.kt` (pure auto-hide + layout helpers), `ReaderTopBar`, `ReaderBottomBar`, `ReaderSheet`, `ReaderAudio` (bubble/card + pure `BubbleLogic`).
+
+## Nov 30 fixes
+- Idle pause: `data/ReaderIdle.kt` (`ReaderIdle.IDLE_TIMEOUT_MS = 60_000`, `ReaderIdleController`), overlay `ui/read/ReaderIdleOverlay.kt`. A non-consuming initial-pass pointer observer at the ReadScreen root (and inside the Reader sheet / translation picker) is the ONLY activity source. At 60 s: timer paused, audio paused (remembered), overlay shown last in the root Box (sheets are closed when it appears). Tap resumes timer; audio resumes only if it was playing. Background pauses the timer; return after >60 s shows the overlay (no audio resume).
+- Gate: `canComplete = seconds >= 300 && hasReachedEnd`. `hasReachedEnd` is computed by a snapshotFlow over the current layout (day sentinel visible, all chapters loaded, user-driven gesture, not restoring) and persisted per member+day. `isScrollInProgress` is no longer required.

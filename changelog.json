@@ -1,5 +1,13 @@
 [
   {
+    "version": "v52",
+    "date": "2026-11-30",
+    "items": [
+      "Reading pauses after one minute of no touch, with a clear Pause screen. Tap anywhere to continue; audio that was playing resumes too",
+      "Mark complete now unlocks as soon as you have read 5 minutes and reached the end of the day's reading"
+    ]
+  },
+  {
     "version": "v47",
     "date": "2026-11-29",
     "items": [
