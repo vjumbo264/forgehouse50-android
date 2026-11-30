@@ -32,4 +32,18 @@ class CatchUpHeaderTest {
         assertEquals(0f, ReaderChromeLogic.waveAmplitude(false, true), 0f)
         assertEquals(0f, ReaderChromeLogic.waveAmplitude(true, false), 0f)
     }
+
+    @Test fun endNotReachedWhileChaptersStillLoadingOrNotAtBottom() {
+        val base = { loaded: Boolean, bottom: Boolean -> com.forgebuild.forgehouse50.data.ReadingCompletionLogic.shouldMarkEndReached(
+            isSentinelVisible = true, isScrollInProgress = true, dayLoaded = true, alreadyReached = false,
+            userGestureSeen = true, restoring = false, allChaptersLoaded = loaded, atBottom = bottom) }
+        assertFalse(base(false, true))
+        assertFalse(base(true, false))
+        assertTrue(base(true, true))
+    }
+
+    @Test fun timerAloneNeverEnablesComplete() {
+        assertFalse(com.forgebuild.forgehouse50.data.ReadingCompletionLogic.canMarkComplete(314, false))
+        assertTrue(com.forgebuild.forgehouse50.data.ReadingCompletionLogic.canMarkComplete(314, true))
+    }
 }

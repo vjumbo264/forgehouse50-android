@@ -454,13 +454,15 @@ fun ReadScreen(
 
     val sentinelKey = remember(activeDay) { ReadingCompletionLogic.dayEndSentinelKey(activeDay) }
     var hasReachedEnd by remember(activeDay) {
-        mutableStateOf(posStorage.hasReachedEnd(uid, activeDay))
+        // Never trusted from storage: a flag left over from an earlier visit let Mark complete unlock
+        // mid-chapter. The end must be reached by a real scroll in THIS reading session.
+        mutableStateOf(false)
     }
     val lastChapterTitle = remember(chapters) {
         chapters.lastOrNull()?.let { "${it.first} ${it.second}" }.orEmpty()
     }
 
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress) {
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress, listState.canScrollForward) {
         if (!hasReachedEnd && dayLoaded && chapters.isNotEmpty()) {
             val isSentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == sentinelKey }
             if (ReadingCompletionLogic.shouldMarkEndReached(
@@ -470,10 +472,11 @@ fun ReadScreen(
                     alreadyReached = hasReachedEnd,
                     userGestureSeen = userGestureSeen,
                     restoring = restoring,
+                    allChaptersLoaded = chapters.all { chapterPassages[it] != null },
+                    atBottom = !listState.canScrollForward,
                 )
             ) {
                 hasReachedEnd = true
-                posStorage.setReachedEnd(uid, activeDay, true)
             }
         }
     }
