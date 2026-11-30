@@ -632,19 +632,19 @@
   "fix_round_nov30": {
     "goal": "Restore the 60s inactivity pause (overlay + audio pause) and make Mark complete unlock reliably after 5 min + real scroll to the end.",
     "status": "in_progress",
-    "current_phase": "n0",
+    "current_phase": "n1",
     "branch": "fix-round-nov30",
     "queue": [
       {
         "id": "n0",
         "title": "Orientation and guard tests",
-        "status": "pending",
-        "notes": ""
+        "status": "done",
+        "notes": "Orientation done; guard tests exist (ReaderGateGuardTest) and gate tests extended (ReaderEndGateTest)."
       },
       {
         "id": "n1",
         "title": "Inactivity pause is gone (FH-007)",
-        "status": "pending",
+        "status": "in_progress",
         "notes": ""
       },
       {
@@ -660,10 +660,12 @@
         "notes": ""
       }
     ],
-    "decisions": [],
+    "decisions": [
+      "n0: BEFORE: ReadingTimer (data/ReadingTimerEngine.kt) kept a 60s idle rule but UI only showed a small status line; touch observer lived only on the LazyColumn; no overlay, no audio pause, no background pause of the timer (only on dispose). Gate: hasReachedEnd latched inside a LaunchedEffect keyed on scroll offset/isScrollInProgress and required isScrollInProgress==true at the exact instant the sentinel was visible plus a DragInteraction gesture flag; canComplete = canMarkComplete(timerTick, hasReachedEnd). Persisted per member+day via PrefsReaderPositionStorage end_reached_<uid>_<day>."
+    ],
     "known_issues": [],
     "next_steps": [],
-    "last_updated": "2026-11-30T10:15:01.057455Z",
+    "last_updated": "2026-11-30T10:17:47.406353+00:00",
     "last_session_note": "Started; working on branch fix-round-nov30 so pushes do not publish until final merge."
   }
 }

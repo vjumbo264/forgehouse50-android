@@ -72,6 +72,7 @@ class ReadingCompletionLogicTest {
                 isScrollInProgress = false,
                 dayLoaded = true,
                 alreadyReached = false,
+                userGestureSeen = false,
             )
         )
 

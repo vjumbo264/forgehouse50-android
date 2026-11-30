@@ -311,9 +311,10 @@ fun ReaderSheet(
     fontScale: Float, audioSupported: Boolean, audioVisible: Boolean,
     onSelectDay: (Int) -> Unit, onJumpToChapter: (Int) -> Unit, onFontScale: (Float) -> Unit,
     onAddNote: () -> Unit, onToggleAudio: () -> Unit, onOpenTranslations: () -> Unit, onDismiss: () -> Unit,
+    onUserActivity: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp),
+        Column(Modifier.fillMaxWidth().observeUserActivity(onUserActivity).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Reader", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (days.size > 1) {

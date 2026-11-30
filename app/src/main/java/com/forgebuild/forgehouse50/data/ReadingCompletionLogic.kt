@@ -40,22 +40,22 @@ object ReadingCompletionLogic {
     fun dayEndSentinelKey(day: Int): String = "day_end_sentinel_$day"
 
     /**
-     * Determines whether the user's scroll gesture has brought the end sentinel into view.
-     * Note: [isScrollInProgress] ensures programmatic restorations on initial launch
-     * do not accidentally trip the end reached status without genuine scroll interaction.
+     * n2 (FH-008): "end reached" is decided from the CURRENT layout, not from a scroll event that has to
+     * coincide with the sentinel being visible. It is true when the day's end sentinel is visible, every chapter
+     * of the day is loaded, and the position was reached by a real member scroll ([userDriven]) rather than a
+     * restore/jump. [isScrollInProgress] is deliberately no longer required: the member may stop exactly at the end.
      */
     fun shouldMarkEndReached(
         isSentinelVisible: Boolean,
         isScrollInProgress: Boolean,
         dayLoaded: Boolean,
         alreadyReached: Boolean,
-        // m5: a position restored by the app is programmatic. Only a real finger/drag gesture may
-        // ever count as reaching the end; restoring a saved end position never does.
         userGestureSeen: Boolean = true,
         restoring: Boolean = false,
+        allChaptersLoaded: Boolean = true,
     ): Boolean {
         if (alreadyReached) return true
         if (restoring || !userGestureSeen) return false
-        return dayLoaded && isSentinelVisible && isScrollInProgress
+        return dayLoaded && allChaptersLoaded && isSentinelVisible
     }
 }

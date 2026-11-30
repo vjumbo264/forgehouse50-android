@@ -112,6 +112,8 @@ import com.forgebuild.forgehouse50.audio.FloatingAudioLogic
 import com.forgebuild.forgehouse50.audio.FloatingAudioMode
 import com.forgebuild.forgehouse50.audio.FloatingAudioUiState
 import com.forgebuild.forgehouse50.data.ReadingCompletionLogic
+import com.forgebuild.forgehouse50.data.ReaderIdleController
+import com.forgebuild.forgehouse50.data.SystemMonotonicClock
 import java.util.Locale
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -283,6 +285,14 @@ fun ReadScreen(
             timer.pause()
         }
     }
+
+    // n1 (FH-007): inactivity pause. Survives rotation/recreation via rememberSaveable.
+    var idleOverlayShown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var idleResumeAudio by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val idle = remember(activeDay, uid) {
+        ReaderIdleController(SystemMonotonicClock(), startPaused = idleOverlayShown, resumeAudioOnContinue = idleResumeAudio)
+    }
+    LaunchedEffect(idle) { if (idle.isPaused) timer.pause() }
 
     LaunchedEffect(uid) {
         if (uid != "local") {
@@ -460,21 +470,35 @@ fun ReadScreen(
         chapters.lastOrNull()?.let { "${it.first} ${it.second}" }.orEmpty()
     }
 
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, listState.isScrollInProgress) {
-        if (!hasReachedEnd && dayLoaded && chapters.isNotEmpty()) {
-            val isSentinelVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == sentinelKey }
-            if (ReadingCompletionLogic.shouldMarkEndReached(
-                    isSentinelVisible = isSentinelVisible,
-                    isScrollInProgress = listState.isScrollInProgress,
-                    dayLoaded = dayLoaded,
+    // n2 (FH-008): evaluated from the CURRENT layout on every layout/scroll/load change (not on a scroll-event edge).
+    // `userGestureSeen` = a real finger drag started and has not yet settled; restores and jumps never set it.
+    LaunchedEffect(activeDay, sentinelKey, chapters) {
+        var wasScrolling = false
+        snapshotFlow {
+            val li = listState.layoutInfo
+            val sentinelVisible = li.visibleItemsInfo.any { it.key == sentinelKey } ||
+                (li.totalItemsCount > 0 && !listState.canScrollForward &&
+                    li.visibleItemsInfo.lastOrNull()?.key == sentinelKey)
+            val allLoaded = chapters.isNotEmpty() && chapters.all { chapterPassages[it] != null }
+            ReaderEndSnapshot(sentinelVisible, listState.isScrollInProgress, userGestureSeen, restoring, dayLoaded, allLoaded)
+        }.collect { snap ->
+            if (!hasReachedEnd && snap.dayLoaded && chapters.isNotEmpty() &&
+                ReadingCompletionLogic.shouldMarkEndReached(
+                    isSentinelVisible = snap.sentinelVisible,
+                    isScrollInProgress = snap.scrolling,
+                    dayLoaded = snap.dayLoaded,
                     alreadyReached = hasReachedEnd,
-                    userGestureSeen = userGestureSeen,
-                    restoring = restoring,
+                    userGestureSeen = snap.userGesture,
+                    restoring = snap.restoring,
+                    allChaptersLoaded = snap.allLoaded,
                 )
             ) {
                 hasReachedEnd = true
                 posStorage.setReachedEnd(uid, activeDay, true)
             }
+            // The member's gesture is spent once the scroll it started has settled.
+            if (wasScrolling && !snap.scrolling) userGestureSeen = false
+            wasScrolling = snap.scrolling
         }
     }
 
@@ -518,15 +542,62 @@ fun ReadScreen(
     val activeAudioManifest = audioManifests[activeAudioCode]
     val activeLocalAudioRows = localAudioByVersion[activeAudioCode].orEmpty()
 
+    // n1 (FH-007): idle polling, overlay, audio pause/resume. Activity = real pointer events only.
+    val playingNow by rememberUpdatedState(playerState.isPlaying)
+    val onUserActivity = remember(idle, timer) {
+        {
+            if (!idle.isPaused) {
+                idle.onUserActivity()
+                timer.onInteraction()
+            }
+        }
+    }
+    LaunchedEffect(idle) {
+        while (true) {
+            delay(500L)
+            if (idle.poll(playingNow)) {
+                timer.pause()
+                if (idle.resumeAudioOnContinue) playerController.pause()
+                idleResumeAudio = idle.resumeAudioOnContinue
+                idleOverlayShown = true
+                showSheet = false
+                showTranslationPicker = false
+            }
+        }
+    }
+    val onIdleContinue = remember(idle, timer, playerController) {
+        {
+            val resumeAudio = idle.dismiss()
+            idleOverlayShown = false
+            idleResumeAudio = false
+            timer.start()
+            isIdlePaused = false
+            if (resumeAudio) playerController.togglePlayPause()
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, playerController) {
+    DisposableEffect(lifecycleOwner, playerController, idle, timer) {
+        var wentBackground = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     playerController.onAppBackgroundedOrLocked()
+                    if (!wentBackground) { wentBackground = true; idle.onBackground(); timer.pause() }
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     scope.launch { repo.audioManager.refreshLocalIndex() }
+                    if (wentBackground) {
+                        wentBackground = false
+                        if (idle.onForeground()) {
+                            idleResumeAudio = false
+                            idleOverlayShown = true
+                            showSheet = false
+                            showTranslationPicker = false
+                        } else {
+                            timer.start()
+                        }
+                    }
                 }
                 else -> {}
             }
@@ -643,7 +714,7 @@ fun ReadScreen(
     val topChrome = statusTop + 12.dp + 52.dp
     val bottomChrome = navBottom + 56.dp + 12.dp + 16.dp
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().observeUserActivity(onUserActivity)) {
         val screenW = with(density) { maxWidth.toPx() }
         val screenH = with(density) { maxHeight.toPx() }
         // Scripture surface: pointerInput lives strictly here, so bars/sheet/audio never count as reading interaction.
@@ -1153,6 +1224,7 @@ fun ReadScreen(
                 onToggleAudio = { audioVisible = !audioVisible; if (!audioVisible) audioExpanded = false },
                 onOpenTranslations = { showSheet = false; showTranslationPicker = true },
                 onDismiss = { showSheet = false },
+                onUserActivity = onUserActivity,
             )
         }
 
@@ -1164,6 +1236,7 @@ fun ReadScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .observeUserActivity(onUserActivity)
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1233,6 +1306,9 @@ fun ReadScreen(
                 }
             }
         }
+
+        // n1: always the last child so it sits above bars, bubble and card, and blocks them.
+        ReaderIdleOverlay(visible = idleOverlayShown, onContinue = onIdleContinue, modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -1243,3 +1319,12 @@ private fun cleanFootnoteText(raw: String): String {
     val stripped = raw.replace(Regex("^(?:[a-zA-Z]{1,2}[.)\\s]\\s*|\\d{1,2}[.)\\s]\\s*)+"), "")
     return stripped.trim().ifEmpty { raw.trim() }
 }
+
+private data class ReaderEndSnapshot(
+    val sentinelVisible: Boolean,
+    val scrolling: Boolean,
+    val userGesture: Boolean,
+    val restoring: Boolean,
+    val dayLoaded: Boolean,
+    val allLoaded: Boolean,
+)
