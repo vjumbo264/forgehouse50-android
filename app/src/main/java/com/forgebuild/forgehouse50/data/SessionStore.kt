@@ -2,8 +2,6 @@ package com.forgebuild.forgehouse50.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 
 /**
  * Secure on-device storage for the ForgeHouse 50 session token
@@ -16,17 +14,8 @@ import androidx.security.crypto.MasterKey
  */
 class SessionStore(context: Context) {
 
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-
-    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        "fh50_secure_session",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    // Crash-proof: an unreadable secure store is reset instead of crashing every launch (see SecurePrefs).
+    private val prefs: SharedPreferences = SecurePrefs.open(context)
 
     var sessionToken: String?
         get() = prefs.getString(KEY_TOKEN, null)

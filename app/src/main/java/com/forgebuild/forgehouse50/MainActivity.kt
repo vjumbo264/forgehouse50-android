@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.forgebuild.forgehouse50.data.CrashGuard
 import com.forgebuild.forgehouse50.data.Repository
 import com.forgebuild.forgehouse50.data.SessionStore
 import com.forgebuild.forgehouse50.ui.AppNavHost
@@ -39,17 +40,25 @@ import com.forgebuild.forgehouse50.work.QuoteWorker
 import com.forgebuild.forgehouse50.work.ReminderWorker
 
 class MainActivity : ComponentActivity() {
+    private var safeMode = false
     private val deepLinkState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val guard = CrashGuard(getSharedPreferences(ForgeHouseApp.GUARD_PREFS, MODE_PRIVATE))
+        safeMode = guard.onStartup()
+        // Safe mode clears only REBUILDABLE caches; login, progress, notes and downloaded audio are never touched.
+        if (safeMode) runCatching { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
         val repo = Repository(applicationContext, SessionStore(applicationContext))
-        ChatNotificationManager.ensureAllChannels(applicationContext)
+        runCatching { ChatNotificationManager.ensureAllChannels(applicationContext) }
         deepLinkState.value = intent?.data?.toString()
         setContent {
             ForgeHouseTheme {
+                androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(2500); guard.markCleanStart() }
+                SafeModeNotice(safeMode, guard)
                 App(
+                    safeMode = safeMode,
                     repo = repo,
                     deepLink = deepLinkState.value,
                     onConsumeDeepLink = { deepLinkState.value = null },
@@ -68,13 +77,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        WidgetRefreshWorker.refreshNow(applicationContext)
-        UpdateManager.onResume(applicationContext)
+        if (!safeMode) {
+            runCatching { WidgetRefreshWorker.refreshNow(applicationContext) }
+            runCatching { UpdateManager.onResume(applicationContext) }
+        }
     }
 }
 
 @Composable
 private fun App(
+    safeMode: Boolean,
     repo: Repository,
     deepLink: String?,
     onConsumeDeepLink: () -> Unit,
@@ -101,11 +113,13 @@ private fun App(
                     showNotificationRationale = true
                 }
             }
-            ReminderWorker.schedule(context)
-            if (repo.session.hourlyQuotesEnabled) QuoteWorker.schedule(context) else QuoteWorker.cancel(context)
-            KeepAliveService.start(context)
-            WidgetRefreshWorker.schedule(context)
-            UpdateWorker.schedule(context)
+            if (!safeMode) { // optional background work is skipped in safe mode
+                runCatching { ReminderWorker.schedule(context) }
+                runCatching { if (repo.session.hourlyQuotesEnabled) QuoteWorker.schedule(context) else QuoteWorker.cancel(context) }
+                runCatching { KeepAliveService.start(context) }
+                runCatching { WidgetRefreshWorker.schedule(context) }
+                runCatching { UpdateWorker.schedule(context) }
+            }
         } else {
             ChatNotificationManager.cancelAll(context)
             ReminderWorker.cancel(context)
@@ -242,4 +256,23 @@ private fun App(
             },
         )
     }
+}
+
+@Composable
+private fun SafeModeNotice(safeMode: Boolean, guard: CrashGuard) {
+    var show by remember { mutableStateOf(safeMode) }
+    val context = LocalContext.current
+    if (!show) return
+    AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text("Restarted safely") },
+        text = { Text("The app had a problem and restarted safely. Your reading progress and notes are safe.") },
+        confirmButton = { TextButton(onClick = { show = false }) { Text("OK") } },
+        dismissButton = {
+            TextButton(onClick = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Crash details", guard.lastCrash() ?: "No details saved."))
+            }) { Text("Copy details") }
+        },
+    )
 }
