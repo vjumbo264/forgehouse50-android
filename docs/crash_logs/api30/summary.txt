@@ -1,0 +1,8 @@
+OK     fresh_v50
+OK     fresh_v51
+OK     fresh_v52
+OK     upgrade_v40_to_v52
+OK     upgrade_v45_to_v52
+OK     upgrade_v50_to_v52
+OK     upgrade_v51_to_v52
+OK     upgrade_v40_to_v51
