@@ -1,0 +1,47 @@
+name: "Crash repro (emulator)"
+on:
+  push:
+    branches: [crash-dec1]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download release APKs
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p apks
+          for v in 40 45 50 51 52; do gh release download v$v -p "forgehouse50-v$v.apk" -D apks -R "$GITHUB_REPOSITORY"; mv apks/forgehouse50-v$v.apk apks/v$v.apk; done
+          ls -l apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Run scenarios
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: ./scripts/crash_repro.sh crash_logs/api${{ matrix.api }} apks
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "crash-logs-api${{ matrix.api }}", path: crash_logs }
+      - name: Commit results back
+        if: always()
+        run: |
+          git config user.name "crash-repro"; git config user.email "ci@forgehouse50.invalid"
+          mkdir -p docs/crash_logs/api${{ matrix.api }}
+          cp crash_logs/api${{ matrix.api }}/summary.txt crash_logs/api${{ matrix.api }}/*.trace docs/crash_logs/api${{ matrix.api }}/ 2>/dev/null || true
+          git add docs/crash_logs
+          git commit -m "ci: crash repro results api${{ matrix.api }}" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase origin ${{ github.ref_name }} && git push origin HEAD:${{ github.ref_name }} && break; sleep $((RANDOM%8+2)); done
