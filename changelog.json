@@ -1,5 +1,13 @@
 [
   {
+    "version": "v53",
+    "date": "2026-12-01",
+    "items": [
+      "Fixed the app closing as soon as it opens, including after restoring a backup or updating",
+      "If the app ever has a problem on start it now restarts safely and keeps your progress and notes"
+    ]
+  },
+  {
     "version": "v52",
     "date": "2026-11-30",
     "items": [
