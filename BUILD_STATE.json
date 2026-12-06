@@ -708,6 +708,17 @@
       "Victor should rotate GitHub and Cloudflare tokens pasted in chat",
       "optional Brevo domain authentication",
       "affected address from the report not identifiable"
-    ]
+    ],
+    "optional_app_update": {
+      "version": "v54",
+      "status": "built, held pre-release (not pushed to members)",
+      "adds": [
+        "Admin > Participants > menu > 'Help sign in (one-time code)' with Copy code / Copy message",
+        "Forgot password screen: 'I already have a code from a leader'",
+        "delivery_failed message already shown by older builds"
+      ],
+      "tests": "JVM unit tests (HelpSigninTest) + emulator install tests API 33/34/35 passed (API 35 passed on rerun after a flaky failure)",
+      "decision": "Emailed codes are never shown to leaders (account-takeover risk); leaders generate a fresh one-time code instead."
+    }
   }
 }
