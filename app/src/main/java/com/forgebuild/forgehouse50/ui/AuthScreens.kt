@@ -715,9 +715,16 @@ private fun ResetPasswordForm(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 4.dp)
             )
         }
+        Text(
+            "No code in your inbox or spam after a few minutes? Check that this is the email you registered with, or message a leader and they will give you a code to type here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
         OutlinedTextField(
             shape = RoundedCornerShape(12.dp),
             value = code,
