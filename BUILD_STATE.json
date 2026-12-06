@@ -669,5 +669,45 @@
     "next_steps": [],
     "last_updated": "2026-11-30T10:20:50.394584+00:00",
     "last_session_note": "Started; working on branch fix-round-nov30 so pushes do not publish until final merge."
+  },
+  "emergency_otp_dec5": {
+    "status": "done",
+    "app_update_required": false,
+    "items": {
+      "o0": {
+        "status": "done",
+        "notes": "No provider failure found; Brevo healthy, 0 requests reached it in 7 days before tests; unmatched-email path answers sent silently. Diagnosis in backend docs/OTP_DIAGNOSIS.md."
+      },
+      "o1": {
+        "status": "done",
+        "notes": "Delivery verified live: provider 201 and delivered."
+      },
+      "o2": {
+        "status": "done",
+        "notes": "email_log, sent/cooldown/delivery_failed (424), 60s cooldown, 5/hr, 15min, hashed, 5 attempts, idempotent."
+      },
+      "o3": {
+        "status": "done",
+        "notes": "Quota guard at 80%; ~10 emails/30 days; otp-health.yml daily + post-deploy green."
+      },
+      "o4": {
+        "status": "done",
+        "notes": "Leader code via /help-signin.html and /api/admin/help_signin; audited; tested."
+      },
+      "o5": {
+        "status": "done",
+        "notes": "Live verification all pass; throwaway deleted."
+      }
+    },
+    "decisions": [
+      "424 for delivery_failed so existing builds show the message",
+      "standalone leader page",
+      "dedicated OTP_DIAG_TOKEN Actions secret"
+    ],
+    "open": [
+      "Victor should rotate GitHub and Cloudflare tokens pasted in chat",
+      "optional Brevo domain authentication",
+      "affected address from the report not identifiable"
+    ]
   }
 }
