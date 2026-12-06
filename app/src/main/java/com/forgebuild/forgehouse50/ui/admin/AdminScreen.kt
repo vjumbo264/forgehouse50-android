@@ -118,6 +118,7 @@ fun AdminScreen(repo: Repository, onBack: () -> Unit, onOpenCommunity: () -> Uni
     var participantsLoading by remember { mutableStateOf(true) }
 
     var adjustTarget by remember { mutableStateOf<Participant?>(null) }
+    var helpSigninTarget by remember { mutableStateOf<Participant?>(null) }
     var singleDeleteTarget by remember { mutableStateOf<Participant?>(null) }
     var batchDeleteOpen by remember { mutableStateOf(false) }
 
@@ -275,6 +276,7 @@ fun AdminScreen(repo: Repository, onBack: () -> Unit, onOpenCommunity: () -> Uni
                         },
                         onOpenDetail = { p -> inspectingParticipantId = p.id },
                         onAdjust = { adjustTarget = it },
+                        onHelpSignin = { helpSigninTarget = it },
                         onDelete = { singleDeleteTarget = it }
                     )
                     2 -> LeadersInboxTab(
@@ -304,6 +306,80 @@ fun AdminScreen(repo: Repository, onBack: () -> Unit, onOpenCommunity: () -> Uni
                 }
             }
         }
+    }
+
+    // Help a member sign in: leader generates a one-time code and sends it to the member.
+    helpSigninTarget?.let { p ->
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        var busy by remember(p.id) { mutableStateOf(false) }
+        var result by remember(p.id) { mutableStateOf<com.forgebuild.forgehouse50.data.HelpSigninResponse?>(null) }
+        var errorText by remember(p.id) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) helpSigninTarget = null },
+            title = { Text("Help ${p.displayName} sign in") },
+            text = {
+                Column {
+                    val r = result
+                    if (r == null) {
+                        Text(
+                            "This creates a one-time 6-digit code for ${p.email}. It works once and expires in 15 minutes. " +
+                                "Send it to the member by chat or WhatsApp. You will not see their password.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        errorText?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text(
+                            r.code,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Shown once. Tell the member: open the app, tap Forgot password, enter their email, tap \"I already have a code\", then enter this code and choose a new password.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(r.code))
+                                scope.launch { snackbarHostState.showSnackbar("Code copied") }
+                            }) { Text("Copy code") }
+                            TextButton(onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(r.share_text))
+                                scope.launch { snackbarHostState.showSnackbar("Message copied") }
+                            }) { Text("Copy message") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (result == null) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                errorText = null
+                                runCatching { repo.api.adminHelpSignin(p.id) }
+                                    .onSuccess { if (it.ok && it.code.isNotBlank()) result = it else errorText = it.error ?: "Could not generate a code" }
+                                    .onFailure { errorText = it.message ?: "Could not generate a code" }
+                                busy = false
+                            }
+                        },
+                    ) { if (busy) ExpressiveButtonLoader() else Text("Generate one-time code") }
+                } else {
+                    TextButton(onClick = { helpSigninTarget = null }) { Text("Done") }
+                }
+            },
+            dismissButton = {
+                if (result == null) TextButton(enabled = !busy, onClick = { helpSigninTarget = null }) { Text("Cancel") }
+            },
+        )
     }
 
     // Points adjustment dialog
@@ -606,6 +682,7 @@ private fun ParticipantsTab(
     onSelectInactive: () -> Unit,
     onOpenDetail: (Participant) -> Unit,
     onAdjust: (Participant) -> Unit,
+    onHelpSignin: (Participant) -> Unit,
     onDelete: (Participant) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -726,6 +803,7 @@ private fun ParticipantsTab(
                         onToggleSelect = { onToggleSelect(p.id) },
                         onOpenDetail = { onOpenDetail(p) },
                         onAdjust = { onAdjust(p) },
+                        onHelpSignin = { onHelpSignin(p) },
                         onDelete = { onDelete(p) }
                     )
                 }
@@ -743,6 +821,7 @@ private fun ParticipantCard(
     onToggleSelect: () -> Unit,
     onOpenDetail: () -> Unit,
     onAdjust: () -> Unit,
+    onHelpSignin: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -866,6 +945,13 @@ private fun ParticipantCard(
                             onClick = {
                                 menuExpanded = false
                                 onAdjust()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Help sign in (one-time code)") },
+                            onClick = {
+                                menuExpanded = false
+                                onHelpSignin()
                             }
                         )
                         if (!isProtectedAdmin) {

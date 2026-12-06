@@ -657,7 +657,20 @@ private fun ForgotPasswordForm(
         ) {
             Text("Send reset code")
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
+        TextButton(
+            onClick = {
+                if (!email.contains("@")) {
+                    error = "Enter your email address first"
+                } else {
+                    onCodeSent(email.trim())
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("I already have a code from a leader")
+        }
+        Spacer(Modifier.height(4.dp))
         TextButton(
             onClick = onBack,
             modifier = Modifier.fillMaxWidth()
@@ -681,7 +694,7 @@ private fun ResetPasswordForm(
     var passwordVisible by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var resendBusy by remember { mutableStateOf(false) }
-    var infoMessage by remember { mutableStateOf<String?>("Code sent to $email") }
+    var infoMessage by remember { mutableStateOf<String?>("Enter the 6-digit code for $email") }
     var error by remember { mutableStateOf<String?>(null) }
     var lastSentAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var cooldownSec by remember { mutableStateOf(AuthResetLogic.RESEND_COOLDOWN_SECONDS) }

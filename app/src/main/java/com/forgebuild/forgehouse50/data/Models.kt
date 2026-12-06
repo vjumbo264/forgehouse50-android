@@ -704,6 +704,19 @@ data class AdminProgramme(
 )
 
 @Serializable
+data class HelpSigninMember(val id: String = "", val name: String = "", val email: String = "")
+
+@Serializable
+data class HelpSigninResponse(
+    val ok: Boolean = false,
+    val code: String = "",
+    val expires_at: String? = null,
+    val share_text: String = "",
+    val member: HelpSigninMember? = null,
+    val error: String? = null,
+)
+
+@Serializable
 data class GenericOk(val ok: Boolean = false, val error: String? = null, val points_awarded: Int = 0, val message: String? = null)
 
 // ── Bundled KJV asset (bible/kjv.json.gz) — compact field names to keep the

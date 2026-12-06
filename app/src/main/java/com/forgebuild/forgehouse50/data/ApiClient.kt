@@ -365,6 +365,10 @@ class ApiClient(private val session: SessionStore) {
             put("action", "badge"); put("user_id", userId); put("badge_id", badgeId); put("grant", grant)
         })
 
+    /** Leader fallback: one-time 6-digit sign-in code (single use, 15 min). The member enters it in the normal reset step. */
+    suspend fun adminHelpSignin(userId: String): HelpSigninResponse =
+        post("/admin/help_signin", buildJsonObject { put("user_id", userId) })
+
     suspend fun adminAdjustPoints(userId: String, points: Int, reason: String): GenericOk =
         post("/admin/adjust", buildJsonObject {
             put("action", "points"); put("user_id", userId); put("points", points); put("reason", reason)
